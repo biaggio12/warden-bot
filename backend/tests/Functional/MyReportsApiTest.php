@@ -51,6 +51,14 @@ final class MyReportsApiTest extends ApiTestCase
         $all = $this->requestJson('GET', '/api/v1/me/reports?period=all', token: $token);
         self::assertSame(6, $all['total']);
 
+        $from = $now->modify('-25 days')->format('Y-m-d');
+        $to = $now->modify('-15 days')->format('Y-m-d');
+        $window = $this->requestJson('GET', "/api/v1/me/reports?period=custom&from=$from&to=$to", token: $token);
+        self::assertSame(['Old'], array_column($window['reports'], 'location'), 'a custom period lists only reports inside it');
+
+        $this->requestJson('GET', "/api/v1/me/reports?period=custom&from=$to&to=$from", token: $token);
+        self::assertResponseStatusCodeSame(400);
+
         $this->requestJson('GET', '/api/v1/me/reports?period=year', token: $token);
         self::assertResponseStatusCodeSame(400);
     }

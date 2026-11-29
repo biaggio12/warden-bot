@@ -36,7 +36,7 @@ final class PointsController extends AbstractController
         $days = StatsService::PERIODS[$period];
         $since = null === $days ? new \DateTimeImmutable('1970-01-01 00:00:00') : $now->setTime(0, 0)->modify(\sprintf('-%d days', $days - 1));
 
-        $board = $stats->pointsLeaderboard($since, $now);
+        $board = $stats->pointsLeaderboard($since, $now->modify('+1 second'));
         $mine = array_values(array_filter($board, static fn (array $row): bool => $row['user_id'] === $user->getId()))[0] ?? null;
 
         return $this->json([

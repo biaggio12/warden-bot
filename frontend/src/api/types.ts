@@ -126,7 +126,13 @@ export interface AuthResponse {
   user: Me;
 }
 
-export type StatsPeriod = '7d' | '30d' | 'all';
+export type StatsPeriod = '7d' | '30d' | 'all' | 'custom';
+
+/** A custom Stats window: UTC days (YYYY-MM-DD), both inclusive. */
+export interface StatsRange {
+  from: string;
+  to: string;
+}
 
 export interface CountRow {
   label: string;
@@ -135,6 +141,9 @@ export interface CountRow {
 
 export interface Stats {
   period: StatsPeriod;
+  /** The window of a custom period (UTC days, inclusive); null otherwise. */
+  from?: string | null;
+  to?: string | null;
   totals: { reports: number; reporters: number; monsters: number; active_now: number };
   reports_per_day: { date: string; count: number }[];
   top_monsters: CountRow[];

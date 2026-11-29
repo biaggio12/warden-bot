@@ -13,9 +13,8 @@ use Psr\Clock\ClockInterface;
  */
 final readonly class StatsService
 {
+    /** Preset periods (days back, null: all time); a custom range is a StatsWindow too. */
     public const PERIODS = ['7d' => 7, '30d' => 30, 'all' => null];
-    /** Days shown in the daily chart for the "all" period. */
-    private const ALL_TIME_CHART_DAYS = 90;
     private const TOP = 10;
 
     public function __construct(
@@ -28,24 +27,27 @@ final readonly class StatsService
     /**
      * @return array<string, mixed>
      */
-    public function build(string $period, User $viewer): array
+    public function build(StatsWindow $window, User $viewer): array
     {
         $now = $this->clock->now();
-        $days = self::PERIODS[$period];
-        $since = null === $days ? null : $now->setTime(0, 0)->modify(\sprintf('-%d days', $days - 1));
-        $sinceSql = null === $since ? '1970-01-01 00:00:00' : $since->format('Y-m-d H:i:s');
+        $period = $window->period;
+        $range = ['since' => $window->since->format('Y-m-d H:i:s'), 'until' => $window->until->format('Y-m-d H:i:s')];
+        $chartFrom = $window->chartFrom;
+        $chartTo = $window->chartTo;
 
-        $leaderboard = $this->leaderboard($sinceSql);
+        $leaderboard = $this->leaderboard($range);
         $mine = array_values(array_filter($leaderboard, static fn (array $row) => $row['user_id'] === $viewer->getId()))[0] ?? null;
-        $points = $this->pointsLeaderboard($since ?? new \DateTimeImmutable('1970-01-01 00:00:00'), $now);
+        $points = $this->pointsLeaderboard($window->since, $window->until);
         $myPoints = array_values(array_filter($points, static fn (array $row) => $row['user_id'] === $viewer->getId()))[0] ?? null;
 
         return [
             'period' => $period,
-            'totals' => $this->totals($sinceSql, $now),
-            'reports_per_day' => $this->reportsPerDay($now, $days ?? self::ALL_TIME_CHART_DAYS),
-            'top_monsters' => $this->top('SELECT m.name AS label, COUNT(*) AS count FROM warden_spawns s JOIN monsters m ON m.id = s.monster_id WHERE s.created_at >= :since GROUP BY m.name', $sinceSql),
-            'top_cities' => $this->top('SELECT s.city AS label, COUNT(*) AS count FROM warden_spawns s WHERE s.created_at >= :since AND s.city IS NOT NULL GROUP BY s.city', $sinceSql),
+            'from' => $window->isCustom() ? $chartFrom->format('Y-m-d') : null,
+            'to' => $window->isCustom() ? $chartTo->format('Y-m-d') : null,
+            'totals' => $this->totals($range, $now),
+            'reports_per_day' => $this->reportsPerDay($chartFrom, $chartTo),
+            'top_monsters' => $this->top('SELECT m.name AS label, COUNT(*) AS count FROM warden_spawns s JOIN monsters m ON m.id = s.monster_id WHERE s.created_at >= :since AND s.created_at < :until GROUP BY m.name', $range),
+            'top_cities' => $this->top('SELECT s.city AS label, COUNT(*) AS count FROM warden_spawns s WHERE s.created_at >= :since AND s.created_at < :until AND s.city IS NOT NULL GROUP BY s.city', $range),
             'leaderboard' => array_map(
                 static fn (array $row) => [
                     'rank' => $row['rank'],
@@ -78,16 +80,18 @@ final readonly class StatsService
     }
 
     /**
+     * @param array{since: string, until: string} $range
+     *
      * @return array{reports: int, reporters: int, monsters: int, active_now: int}
      */
-    private function totals(string $since, \DateTimeImmutable $now): array
+    private function totals(array $range, \DateTimeImmutable $now): array
     {
         $row = $this->db->fetchAssociative(
             'SELECT COUNT(*) AS reports,
                     COUNT(DISTINCT reported_by_user_id) AS reporters,
                     COUNT(DISTINCT monster_id) AS monsters
-             FROM warden_spawns WHERE created_at >= :since',
-            ['since' => $since],
+             FROM warden_spawns WHERE created_at >= :since AND created_at < :until',
+            $range,
         );
         $active = $this->db->fetchOne(
             "SELECT COUNT(*) FROM warden_spawns WHERE status = 'ACTIVE' AND expires_at > :now",
@@ -107,7 +111,7 @@ final readonly class StatsService
      *
      * @return list<array{date: string, count: int}>
      */
-    private function reportsPerDay(\DateTimeImmutable $now, int $days): array
+    private function reportsPerDay(\DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
         $rows = $this->db->fetchAllAssociative(
             "SELECT TO_CHAR(d.day, 'YYYY-MM-DD') AS date, COUNT(s.id) AS count
@@ -115,8 +119,8 @@ final readonly class StatsService
              LEFT JOIN warden_spawns s ON s.created_at >= d.day AND s.created_at < d.day + interval '1 day'
              GROUP BY d.day ORDER BY d.day",
             [
-                'from' => $now->modify(\sprintf('-%d days', $days - 1))->format('Y-m-d'),
-                'to' => $now->format('Y-m-d'),
+                'from' => $from->format('Y-m-d'),
+                'to' => $to->format('Y-m-d'),
             ],
         );
 
@@ -124,11 +128,13 @@ final readonly class StatsService
     }
 
     /**
+     * @param array{since: string, until: string} $range
+     *
      * @return list<array{label: string, count: int}>
      */
-    private function top(string $groupedSql, string $since): array
+    private function top(string $groupedSql, array $range): array
     {
-        $rows = $this->db->fetchAllAssociative($groupedSql.' ORDER BY count DESC, label ASC LIMIT '.self::TOP, ['since' => $since]);
+        $rows = $this->db->fetchAllAssociative($groupedSql.' ORDER BY count DESC, label ASC LIMIT '.self::TOP, $range);
 
         return array_map(static fn (array $r) => ['label' => (string) $r['label'], 'count' => (int) $r['count']], $rows);
     }
@@ -136,17 +142,19 @@ final readonly class StatsService
     /**
      * Every reporter in the period, ranked (ties share a rank).
      *
+     * @param array{since: string, until: string} $range
+     *
      * @return list<array{user_id: int, player: string, reports: int, rank: int}>
      */
-    private function leaderboard(string $since): array
+    private function leaderboard(array $range): array
     {
         $rows = $this->db->fetchAllAssociative(
             'SELECT u.id AS user_id, u.email, u.discord_username, COUNT(*) AS reports,
                     RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
              FROM warden_spawns s JOIN users u ON u.id = s.reported_by_user_id
-             WHERE s.created_at >= :since
+             WHERE s.created_at >= :since AND s.created_at < :until
              GROUP BY u.id ORDER BY reports DESC, u.id ASC',
-            ['since' => $since],
+            $range,
         );
 
         return array_map(static fn (array $r) => [
@@ -158,13 +166,13 @@ final readonly class StatsService
     }
 
     /**
-     * Players ranked by points (counted reports, see ReportScoring) in the period.
+     * Players ranked by points (counted reports, see ReportScoring) made in [$since, $until).
      *
      * @return list<array{user_id: int, player: string, points: int, rank: int}>
      */
-    public function pointsLeaderboard(\DateTimeImmutable $since, \DateTimeImmutable $now): array
+    public function pointsLeaderboard(\DateTimeImmutable $since, \DateTimeImmutable $until): array
     {
-        $ranking = $this->scoring->ranking($since, $now->modify('+1 second'));
+        $ranking = $this->scoring->ranking($since, $until);
         if ([] === $ranking) {
             return [];
         }
