@@ -1,45 +1,92 @@
 import { useState } from 'react';
 import { endpoints } from '../api/endpoints';
-import type { CountRow, MyReports, ReportOutcome, Stats, StatsPeriod } from '../api/types';
+import type { CountRow, MyReports, ReportOutcome, Stats, StatsPeriod, StatsRange } from '../api/types';
 import MonsterImage from '../components/MonsterImage';
 import { TrophyIcon } from '../components/Icons';
 import { PageHead } from '../components/PageHead';
 import SegmentBar from '../components/SegmentBar';
 import { useAsync } from '../lib/useAsync';
 
-const PERIODS: { value: StatsPeriod; label: string }[] = [
+type Choice = '7d' | '30d' | 'custom';
+type Range = StatsRange;
+
+const PERIODS: { value: Choice; label: string }[] = [
   { value: '7d', label: '7 days' },
   { value: '30d', label: '30 days' },
-  { value: 'all', label: 'All time' },
+  { value: 'custom', label: 'Custom' },
 ];
 
 const PERIOD_KEY = 'warden-tracker.stats-period';
+const RANGE_KEY = 'warden-tracker.stats-range';
+/** Longest custom window the API accepts. */
+const MAX_RANGE_DAYS = 366;
 
-function readPeriod(): StatsPeriod {
+const DAY_MS = 86_400_000;
+const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+const todayIso = () => isoDay(new Date());
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
+const isDay = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+function rangeProblem({ from, to }: Range): string | null {
+  if (!isDay(from) || !isDay(to)) return 'Pick both dates.';
+  if (from > to) return 'The start date is after the end date.';
+  if (daysBetween(from, to) > MAX_RANGE_DAYS) return `Pick at most ${MAX_RANGE_DAYS} days.`;
+  return null;
+}
+
+function readPeriod(): Choice {
   try {
     const saved = localStorage.getItem(PERIOD_KEY);
-    return saved === '7d' || saved === 'all' ? saved : '30d';
+    return saved === '7d' || saved === 'custom' ? saved : '30d';
   } catch {
     return '30d';
   }
 }
 
+function readRange(): Range {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RANGE_KEY) ?? 'null') as Partial<Range> | null;
+    if (saved && isDay(saved.from) && isDay(saved.to) && !rangeProblem(saved as Range)) return saved as Range;
+  } catch {
+    // fall through to the default
+  }
+  return { from: isoDay(new Date(Date.now() - 13 * DAY_MS)), to: todayIso() };
+}
+
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // per-view only
+  }
+}
+
 const dayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const formatDay = (date: string) => dayFormat.format(new Date(`${date}T00:00:00Z`));
+const formatRange = ({ from, to }: Range) => (from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}`);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export default function StatsPage() {
-  const [period, setPeriodState] = useState<StatsPeriod>(readPeriod);
-  const stats = useAsync(() => endpoints.stats(period), [period]);
+  const [period, setPeriodState] = useState<Choice>(readPeriod);
+  const [range, setRange] = useState<Range>(readRange);
+  const [draft, setDraft] = useState<Range>(range);
+  const stats = useAsync(() => endpoints.stats(period, range), [period, range.from, range.to]);
   const data = stats.data;
+  const draftProblem = rangeProblem(draft);
+  const periodLabel = period === 'custom' ? formatRange(range) : PERIODS.find((p) => p.value === period)!.label.toLowerCase();
 
-  function setPeriod(next: StatsPeriod) {
-    try {
-      localStorage.setItem(PERIOD_KEY, next);
-    } catch {
-      // per-view only
-    }
+  function setPeriod(next: Choice) {
+    remember(PERIOD_KEY, next);
     setPeriodState(next);
+  }
+
+  function editDraft(patch: Partial<Range>) {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    if (!rangeProblem(next)) {
+      remember(RANGE_KEY, JSON.stringify(next));
+      setRange(next);
+    }
   }
 
   return (
@@ -48,19 +95,51 @@ export default function StatsPage() {
         title="Stats"
         lead="Who reports the most Wardens, and what turns up where."
         aside={
-          <div role="radiogroup" aria-label="Period" className="cells">
-            {PERIODS.map((p) => (
-              <button
-                key={p.value}
-                type="button"
-                role="radio"
-                aria-checked={period === p.value}
-                onClick={() => setPeriod(p.value)}
-                className={`cell px-4 ${period === p.value ? 'cell-on' : ''}`}
-              >
-                {p.label}
-              </button>
-            ))}
+          <div className="flex flex-col items-end gap-3">
+            <div role="radiogroup" aria-label="Period" className="cells">
+              {PERIODS.map((p) => (
+                <button
+                  key={p.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={period === p.value}
+                  onClick={() => setPeriod(p.value)}
+                  className={`cell px-4 ${period === p.value ? 'cell-on' : ''}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            {period === 'custom' && (
+              <div className="flex flex-wrap items-end justify-end gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="label">From</span>
+                  <input
+                    type="date"
+                    className="input w-auto"
+                    value={draft.from}
+                    max={draft.to || todayIso()}
+                    onChange={(e) => editDraft({ from: e.target.value })}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="label">To</span>
+                  <input
+                    type="date"
+                    className="input w-auto"
+                    value={draft.to}
+                    min={draft.from || undefined}
+                    max={todayIso()}
+                    onChange={(e) => editDraft({ to: e.target.value })}
+                  />
+                </label>
+                {draftProblem && (
+                  <p role="alert" className="w-full text-right text-sm text-hp">
+                    {draftProblem}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         }
       />
@@ -80,7 +159,7 @@ export default function StatsPage() {
             />
           </dl>
 
-          <DailyChart days={data.reports_per_day} period={period} />
+          <DailyChart days={data.reports_per_day} />
 
           <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
             <Leaderboard
@@ -89,7 +168,7 @@ export default function StatsPage() {
               unit={['report', 'reports']}
               empty="No reports in this period yet."
             />
-            <YourStats you={data.you} periodLabel={PERIODS.find((p) => p.value === period)!.label.toLowerCase()} />
+            <YourStats you={data.you} periodLabel={periodLabel} />
           </div>
 
           <Leaderboard
@@ -106,7 +185,7 @@ export default function StatsPage() {
             }
           />
 
-          <MyReportsSection period={period} periodLabel={PERIODS.find((p) => p.value === period)!.label.toLowerCase()} />
+          <MyReportsSection period={period} range={range} periodLabel={periodLabel} />
 
           <BestiaryLeaders rows={data.bestiary_leaderboard ?? []} />
 
@@ -131,12 +210,12 @@ function StatTile({ label, value, note }: { label: string; value: number | strin
 }
 
 /** One series (reports per day): single hue, no legend; hover shows the exact value. */
-function DailyChart({ days, period }: { days: Stats['reports_per_day']; period: StatsPeriod }) {
+function DailyChart({ days }: { days: Stats['reports_per_day'] }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const max = Math.max(1, ...days.map((d) => d.count));
   const total = days.reduce((sum, d) => sum + d.count, 0);
   const active = hovered === null ? null : days[hovered];
-  const title = period === 'all' ? 'Reports per day, last 90 days' : 'Reports per day';
+  const title = 'Reports per day';
 
   return (
     <section className="panel p-5 sm:p-6">
@@ -382,15 +461,15 @@ const OUTCOMES: Record<ReportOutcome, { label: string; why: string; className: s
 const reportTime = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** My reports in the period: which earned points, which did not, and why. */
-function MyReportsSection({ period, periodLabel }: { period: StatsPeriod; periodLabel: string }) {
-  const mine = useAsync<MyReports>(() => endpoints.myReports(period), [period]);
+function MyReportsSection({ period, range, periodLabel }: { period: StatsPeriod; range: StatsRange; periodLabel: string }) {
+  const mine = useAsync<MyReports>(() => endpoints.myReports(period, range), [period, range.from, range.to]);
   const data = mine.data;
 
   return (
     <section className="panel p-5 sm:p-6" aria-labelledby="my-reports">
       <h2 id="my-reports">Your reports and points</h2>
       {mine.error && <p className="mt-3 text-sm text-hp">{mine.error.message}</p>}
-      {data && data.total === 0 && <Empty text={`You have not reported a Warden in the last ${periodLabel}.`} />}
+      {data && data.total === 0 && <Empty text={`You have not reported a Warden ${period === 'custom' ? 'in' : 'in the last'} ${periodLabel}.`} />}
       {data && data.total > 0 && (
         <div className={`transition-opacity duration-(--dur-short) ${mine.loading ? 'opacity-60' : ''}`}>
           <p className="mt-2 text-sm text-muted">
