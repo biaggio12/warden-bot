@@ -49,6 +49,8 @@ final class MyReportsController extends AbstractController
 
         return $this->json([
             'period' => $period,
+            'from' => $window->isCustom() ? $window->chartFrom->format('Y-m-d') : null,
+            'to' => $window->isCustom() ? $window->chartTo->format('Y-m-d') : null,
             'points' => array_sum(array_column($reports, 'points')),
             'outcomes' => $outcomes,
             'reports' => \array_slice($reports, 0, self::SHOWN),

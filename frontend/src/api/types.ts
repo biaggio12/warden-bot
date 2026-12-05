@@ -126,6 +126,7 @@ export interface AuthResponse {
   user: Me;
 }
 
+/** 'all' is no longer offered in the UI (a custom range replaced it) but is kept for the API and the bot. */
 export type StatsPeriod = '7d' | '30d' | 'all' | 'custom';
 
 /** A custom Stats window: UTC days (YYYY-MM-DD), both inclusive. */
@@ -282,6 +283,9 @@ export type ReportOutcome = 'counted' | 'waiting' | 'unconfirmed' | 'duplicate';
 
 export interface MyReports {
   period: StatsPeriod;
+  /** The window of a custom period (UTC days, inclusive); null otherwise. */
+  from?: string | null;
+  to?: string | null;
   /** Points from reports in the period (duel stakes not included). */
   points: number;
   outcomes: Record<ReportOutcome, number>;

@@ -6,6 +6,7 @@ use App\Entity\User;
 use App\Http\Problem;
 use App\Repository\DuelRepository;
 use App\Service\StatsService;
+use App\Service\StatsWindow;
 use Psr\Clock\ClockInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -29,14 +30,13 @@ final class PointsController extends AbstractController
         ClockInterface $clock,
         #[MapQueryParameter] string $period = '30d',
     ): JsonResponse {
+        // /points takes the presets only; the bot has no date picker.
         if (!\array_key_exists($period, StatsService::PERIODS)) {
             return Problem::response(400, 'period must be one of: '.implode(', ', array_keys(StatsService::PERIODS)).'.');
         }
-        $now = $clock->now();
-        $days = StatsService::PERIODS[$period];
-        $since = null === $days ? new \DateTimeImmutable('1970-01-01 00:00:00') : $now->setTime(0, 0)->modify(\sprintf('-%d days', $days - 1));
+        $window = StatsWindow::resolve($period, null, null, $clock->now());
 
-        $board = $stats->pointsLeaderboard($since, $now->modify('+1 second'));
+        $board = $stats->pointsLeaderboard($window->since, $window->until);
         $mine = array_values(array_filter($board, static fn (array $row): bool => $row['user_id'] === $user->getId()))[0] ?? null;
 
         return $this->json([

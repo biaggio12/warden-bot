@@ -31,7 +31,8 @@ final readonly class StatsService
     {
         $now = $this->clock->now();
         $period = $window->period;
-        $range = ['since' => $window->since->format('Y-m-d H:i:s'), 'until' => $window->until->format('Y-m-d H:i:s')];
+        $utc = new \DateTimeZone('UTC');
+        $range = ['since' => $window->since->setTimezone($utc)->format('Y-m-d H:i:s'), 'until' => $window->until->setTimezone($utc)->format('Y-m-d H:i:s')];
         $chartFrom = $window->chartFrom;
         $chartTo = $window->chartTo;
 

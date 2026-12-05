@@ -55,6 +55,8 @@ final class MyReportsApiTest extends ApiTestCase
         $to = $now->modify('-15 days')->format('Y-m-d');
         $window = $this->requestJson('GET', "/api/v1/me/reports?period=custom&from=$from&to=$to", token: $token);
         self::assertSame(['Old'], array_column($window['reports'], 'location'), 'a custom period lists only reports inside it');
+        self::assertSame([$from, $to], [$window['from'], $window['to']]);
+        self::assertNull($all['from']);
 
         $this->requestJson('GET', "/api/v1/me/reports?period=custom&from=$to&to=$from", token: $token);
         self::assertResponseStatusCodeSame(400);

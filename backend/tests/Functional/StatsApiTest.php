@@ -78,6 +78,19 @@ final class StatsApiTest extends ApiTestCase
         self::assertSame(4, $stats['you']['reports_all_time']);
     }
 
+    public function testCustomPeriodChartStopsAtToday(): void
+    {
+        $me = $this->createUser('me@example.com');
+        $today = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $from = $today->modify('-2 days')->format('Y-m-d');
+        $to = $today->modify('+5 days')->format('Y-m-d');
+        $stats = $this->requestJson('GET', "/api/v1/stats?period=custom&from=$from&to=$to", token: $this->tokenFor($me));
+
+        self::assertResponseIsSuccessful();
+        self::assertSame($today->format('Y-m-d'), $stats['to']);
+        self::assertCount(3, $stats['reports_per_day'], 'no future days in the chart');
+    }
+
     public function testRejectsInvalidCustomPeriods(): void
     {
         $token = $this->tokenFor($this->createUser());
@@ -87,6 +100,7 @@ final class StatsApiTest extends ApiTestCase
             'period=custom&from=2026-02-30&to=2026-03-01',
             'period=custom&from=2026-03-02&to=2026-03-01',
             'period=custom&from=2024-01-01&to=2026-01-01',
+            'period=custom&from='.(new \DateTimeImmutable('+2 days'))->format('Y-m-d').'&to='.(new \DateTimeImmutable('+3 days'))->format('Y-m-d'),
         ] as $query) {
             $this->requestJson('GET', "/api/v1/stats?$query", token: $token);
             self::assertResponseStatusCodeSame(400, $query);

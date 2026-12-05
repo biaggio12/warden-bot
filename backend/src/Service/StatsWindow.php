@@ -50,9 +50,14 @@ final readonly class StatsWindow
             if ($fromDay->diff($toDay)->days + 1 > self::MAX_CUSTOM_DAYS) {
                 throw new \InvalidArgumentException(\sprintf('A custom period can span at most %d days.', self::MAX_CUSTOM_DAYS));
             }
+            $todayUtc = $now->setTimezone(new \DateTimeZone('UTC'))->setTime(0, 0);
+            if ($fromDay > $todayUtc) {
+                throw new \InvalidArgumentException('from must not be in the future.');
+            }
             $endOfTo = $toDay->modify('+1 day');
 
-            return new self($period, $fromDay, min($endOfTo, $untilNow), $fromDay, $toDay);
+            // A to past today is fine, but neither the window nor the chart runs past now.
+            return new self($period, $fromDay, min($endOfTo, $untilNow), $fromDay, min($toDay, $todayUtc));
         }
 
         if (!\array_key_exists($period, StatsService::PERIODS)) {
