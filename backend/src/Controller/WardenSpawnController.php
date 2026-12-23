@@ -51,6 +51,7 @@ final class WardenSpawnController extends AbstractController
     public function list(
         #[CurrentUser] User $user,
         CharacterRepository $characters,
+        WardenSpawnPresenceRepository $presences,
         #[MapQueryParameter('server_name')] ?string $serverName = null,
     ): JsonResponse {
         $active = $this->spawns->findActive($serverName, $this->clock->now());
@@ -58,11 +59,14 @@ final class WardenSpawnController extends AbstractController
             static fn (WardenSpawn $spawn): int => (int) $spawn->getMonster()->getId(),
             $active,
         ))));
+        $onMyWay = $presences->onMyWayCounts($active);
 
         return $this->json([
             'warden_spawns' => array_map(
                 fn (WardenSpawn $spawn): array => Json::wardenSpawn($spawn, $this->reporters->of($spawn), $user)
-                    + self::yourCharacters($spawn, $mine),
+                    + self::yourCharacters($spawn, $mine)
+                    // Players who clicked [OMW] on its Discord alerts.
+                    + ['on_my_way' => $onMyWay[$spawn->getId()->toRfc4122()] ?? 0],
                 $active,
             ),
         ]);

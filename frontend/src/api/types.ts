@@ -29,6 +29,8 @@ export interface WardenSpawn {
   expires_at: string;
   /** In the active list: the viewer's characters on that world, still needing the monster or not. */
   your_characters?: { missing: string[]; done: string[] };
+  /** In the active list: how many players clicked [OMW] on its Discord alerts. */
+  on_my_way?: number;
 }
 
 export interface Me {
