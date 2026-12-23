@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { endpoints } from '../api/endpoints';
 import type { CountRow, MyReports, ReportOutcome, Stats, StatsPeriod, StatsRange } from '../api/types';
+import CollapsibleSection from '../components/CollapsibleSection';
 import MonsterImage from '../components/MonsterImage';
 import { TrophyIcon } from '../components/Icons';
 import { PageHead } from '../components/PageHead';
@@ -163,6 +164,7 @@ export default function StatsPage() {
 
           <div className="grid items-start gap-x-8 gap-y-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
             <Leaderboard
+              id="stats-reporters"
               title="Top reporters"
               rows={data.leaderboard.map((row) => ({ ...row, value: row.reports }))}
               unit={['report', 'reports']}
@@ -172,6 +174,7 @@ export default function StatsPage() {
           </div>
 
           <Leaderboard
+            id="stats-points"
             title="Points"
             rows={(data.points_leaderboard ?? []).map((row) => ({ ...row, value: row.points }))}
             unit={['point', 'points']}
@@ -189,13 +192,22 @@ export default function StatsPage() {
 
           <BestiaryLeaders rows={data.bestiary_leaderboard ?? []} />
 
-          <div className="grid gap-8 md:grid-cols-2">
-            <TopList title="Most reported monsters" rows={data.top_monsters} />
-            <TopList title="Top cities" rows={data.top_cities} />
+          <div className="grid items-start gap-8 md:grid-cols-2">
+            <TopList id="stats-monsters" title="Most reported monsters" rows={data.top_monsters} />
+            <TopList id="stats-cities" title="Top cities" rows={data.top_cities} />
           </div>
         </div>
       )}
     </>
+  );
+}
+
+/** A panel that folds down to its heading; open until the player closes it. */
+function StatsPanel({ id, title, icon, children }: { id: string; title: string; icon?: ReactNode; children: ReactNode }) {
+  return (
+    <CollapsibleSection id={id} title={title} icon={icon} defaultOpen className="panel p-5 sm:p-6" bodyClassName="">
+      {children}
+    </CollapsibleSection>
   );
 }
 
@@ -218,19 +230,16 @@ function DailyChart({ days }: { days: Stats['reports_per_day'] }) {
   const title = 'Reports per day';
 
   return (
-    <section className="panel p-5 sm:p-6">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2>{title}</h2>
-        <p className="text-sm text-muted tabular-nums" aria-live="polite">
-          {active ? (
-            <>
-              <span className="font-semibold text-ink">{plural(active.count, 'report')}</span> on {formatDay(active.date)}
-            </>
-          ) : (
-            plural(total, 'report')
-          )}
-        </p>
-      </div>
+    <StatsPanel id="stats-daily" title={title}>
+      <p className="mt-1 text-sm text-muted tabular-nums" aria-live="polite">
+        {active ? (
+          <>
+            <span className="font-semibold text-ink">{plural(active.count, 'report')}</span> on {formatDay(active.date)}
+          </>
+        ) : (
+          plural(total, 'report')
+        )}
+      </p>
 
       <div className="relative mt-8 h-44" onMouseLeave={() => setHovered(null)} aria-hidden="true">
         <div className="absolute inset-x-0 top-0 border-t-2 border-dashed border-rule" />
@@ -270,7 +279,7 @@ function DailyChart({ days }: { days: Stats['reports_per_day'] }) {
           ))}
         </tbody>
       </table>
-    </section>
+    </StatsPanel>
   );
 }
 
@@ -284,12 +293,14 @@ interface LeaderRow {
 }
 
 function Leaderboard({
+  id,
   title,
   rows,
   unit,
   empty,
   note,
 }: {
+  id: string;
   title: string;
   rows: LeaderRow[];
   unit: [singular: string, plural: string];
@@ -297,11 +308,7 @@ function Leaderboard({
   note?: string;
 }) {
   return (
-    <section className="panel p-5 sm:p-6">
-      <h2 className="flex items-center gap-2">
-        <TrophyIcon className="h-5 w-5 text-accent-text" />
-        {title}
-      </h2>
+    <StatsPanel id={id} title={title} icon={<TrophyIcon className="h-5 w-5 shrink-0 text-accent-text" />}>
       {note && <p className="mt-1 text-sm text-muted">{note}</p>}
       {rows.length === 0 ? (
         <Empty text={empty} />
@@ -324,7 +331,7 @@ function Leaderboard({
           ))}
         </ol>
       )}
-    </section>
+    </StatsPanel>
   );
 }
 
@@ -343,11 +350,8 @@ function RankBadge({ rank }: { rank: number }) {
 /** Characters ranked by how much of the bestiary they have marked; the bar fills like XP. */
 function BestiaryLeaders({ rows }: { rows: Stats['bestiary_leaderboard'] }) {
   return (
-    <section className="panel p-5 sm:p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2>Bestiary leaders</h2>
-        <p className="text-sm text-muted">All time, by character</p>
-      </div>
+    <StatsPanel id="stats-bestiary" title="Bestiary leaders">
+      <p className="mt-1 text-sm text-muted">All time, by character</p>
       {rows.length === 0 ? (
         <Empty text="No character has marked a monster yet." />
       ) : (
@@ -375,14 +379,13 @@ function BestiaryLeaders({ rows }: { rows: Stats['bestiary_leaderboard'] }) {
           ))}
         </ol>
       )}
-    </section>
+    </StatsPanel>
   );
 }
 
 function YourStats({ you, periodLabel }: { you: Stats['you']; periodLabel: string }) {
   return (
-    <section className="panel p-5 sm:p-6">
-      <h2>Your stats</h2>
+    <StatsPanel id="stats-you" title="Your stats">
       <dl className="mt-4 grid grid-cols-2 gap-4">
         <div>
           <dt className="text-sm text-muted">Reports, {periodLabel}</dt>
@@ -416,16 +419,15 @@ function YourStats({ you, periodLabel }: { you: Stats['you']; periodLabel: strin
           })}
         </ul>
       )}
-    </section>
+    </StatsPanel>
   );
 }
 
 /** Ranked rows with the value as text; the bar under each is a visual aid only. */
-function TopList({ title, rows }: { title: string; rows: CountRow[] }) {
+function TopList({ id, title, rows }: { id: string; title: string; rows: CountRow[] }) {
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
-    <section className="panel p-5 sm:p-6">
-      <h2>{title}</h2>
+    <StatsPanel id={id} title={title}>
       {rows.length === 0 ? (
         <Empty text="Nothing yet." />
       ) : (
@@ -443,7 +445,7 @@ function TopList({ title, rows }: { title: string; rows: CountRow[] }) {
           ))}
         </ol>
       )}
-    </section>
+    </StatsPanel>
   );
 }
 
@@ -466,8 +468,7 @@ function MyReportsSection({ period, range, periodLabel }: { period: StatsPeriod;
   const data = mine.data;
 
   return (
-    <section className="panel p-5 sm:p-6" aria-labelledby="my-reports">
-      <h2 id="my-reports">Your reports and points</h2>
+    <StatsPanel id="my-reports" title="Your reports and points">
       {mine.error && <p className="mt-3 text-sm text-hp">{mine.error.message}</p>}
       {data && data.total === 0 && <Empty text={`You have not reported a Warden ${period === 'custom' ? 'in' : 'in the last'} ${periodLabel}.`} />}
       {data && data.total > 0 && (
@@ -503,6 +504,6 @@ function MyReportsSection({ period, range, periodLabel }: { period: StatsPeriod;
           {data.total > data.reports.length && <p className="mt-3 text-sm text-muted">Showing your newest {data.reports.length}.</p>}
         </div>
       )}
-    </section>
+    </StatsPanel>
   );
 }

@@ -138,4 +138,21 @@ describe('StatsPage', () => {
     expect(endpoints.stats).not.toHaveBeenCalled();
     expect(endpoints.myReports).not.toHaveBeenCalled();
   });
+
+  it('folds every panel on its own and remembers it', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<StatsPage />);
+    await screen.findByText('#2');
+    const titles = ['Reports per day', 'Top reporters', 'Your stats', 'Points', 'Your reports and points', 'Bestiary leaders', 'Most reported monsters', 'Top cities'];
+    for (const name of titles) expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Top cities' }));
+    expect(screen.queryByText('Venore')).not.toBeInTheDocument();
+    expect(screen.getByText('Dragon')).toBeInTheDocument();
+
+    unmount();
+    render(<StatsPage />);
+    expect(await screen.findByRole('button', { name: 'Top cities' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Points' })).toHaveAttribute('aria-expanded', 'true');
+  });
 });

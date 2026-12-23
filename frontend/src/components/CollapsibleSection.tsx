@@ -36,6 +36,9 @@ export default function CollapsibleSection({
   title,
   defaultOpen = false,
   summary,
+  icon,
+  className = 'mt-10',
+  bodyClassName = 'mt-4',
   children,
 }: {
   /** Unique on the page: the heading's id and the key of the remembered state. */
@@ -44,6 +47,12 @@ export default function CollapsibleSection({
   defaultOpen?: boolean;
   /** Short text next to the heading, shown open or closed (e.g. a count). */
   summary?: ReactNode;
+  /** Decoration before the title. */
+  icon?: ReactNode;
+  /** Replaces the default top margin, e.g. to make the whole section a panel. */
+  className?: string;
+  /** Replaces the default gap between the heading and the content. */
+  bodyClassName?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(() => remembered(id) ?? defaultOpen);
@@ -69,7 +78,7 @@ export default function CollapsibleSection({
   }
 
   return (
-    <section ref={ref} className="mt-10 scroll-mt-4" aria-labelledby={id}>
+    <section ref={ref} className={`${className} scroll-mt-4`} aria-labelledby={id}>
       <h2 id={id} className="flex flex-wrap items-baseline gap-x-3">
         <button
           type="button"
@@ -79,12 +88,13 @@ export default function CollapsibleSection({
           onClick={toggle}
         >
           <ChevronIcon className={`h-5 w-5 shrink-0 transition-transform duration-(--dur-micro) ${open ? 'rotate-180' : ''}`} aria-hidden />
+          {icon}
           {title}
         </button>
         {summary && <span className="text-sm font-normal text-muted">{summary}</span>}
       </h2>
       {open && (
-        <div id={bodyId} className="mt-4">
+        <div id={bodyId} className={bodyClassName}>
           {children}
         </div>
       )}
