@@ -11,6 +11,15 @@ import { postedAlert, spawnFixture } from './fixtures.js';
 
 const BOT_ID = 'bot-user';
 
+/** guild.members.fetch: one id -> that member or an error; { user: ids } -> those who are members. */
+function memberFetch(isMember: (id: string) => boolean) {
+  return vi.fn(async (arg: string | { user: string[] }): Promise<unknown> => {
+    if (typeof arg !== 'string') return new Collection(arg.user.filter(isMember).map((id) => [id, { id }]));
+    if (!isMember(arg)) throw new Error('Unknown Member');
+    return { id: arg };
+  });
+}
+
 const GUILD_ROLE = '1528881722345652365';
 
 function setup(
@@ -35,7 +44,7 @@ function setup(
     guild: {
       id: 'guild-1',
       name: 'Guild',
-      members: { fetch: vi.fn(async (id: string) => ({ id })) },
+      members: { fetch: memberFetch(() => true) },
       roles: { cache: new Collection([[GUILD_ROLE, { id: GUILD_ROLE }]]) },
     },
     send: vi.fn(async (payload: unknown) => {
@@ -159,6 +168,13 @@ describe('Notifier', () => {
 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(alert!.edit).toHaveBeenCalledWith({ content: '**Dragon Warden**' });
+    // The second group's message stays, like the alert: deleting it would take the notification away.
+    expect(extra!.payload.content).toMatch(/^⬆️ \*\*Dragon Warden\*\* <@/);
+    expect(extra!.payload.reply).toEqual({ messageReference: alert!.id, failIfNotExists: false });
+    expect(extra!.edit).toHaveBeenCalledWith({ content: '⬆️ **Dragon Warden**' });
+    expect(extra!.delete).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(7 * 60_000);
     expect(extra!.delete).toHaveBeenCalledOnce();
   });
 
@@ -197,7 +213,7 @@ describe('Notifier', () => {
     expect(ctx.sent[0]!.payload.content).toBe('**Dragon Warden**');
   });
 
-  it('spreads many pings over extra messages and deletes those afterwards', async () => {
+  it('spreads many pings over extra messages and deletes those when an admin deletes the report', async () => {
     const many = Array.from({ length: 120 }, (_, i) => ({ discord_user_id: String(100000000000000000n + BigInt(i)), characters: [] }));
     const ctx = setup({}, [], many);
     notifier = ctx.notifier;
@@ -213,9 +229,39 @@ describe('Notifier', () => {
 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(ctx.sent[0]!.edit).toHaveBeenCalledWith({ content: '**Dragon Warden**' });
+    for (const extra of ctx.sent.slice(1)) expect(extra.delete).not.toHaveBeenCalled();
+
+    await notifier.onDeleted({ spawn_id: spawnFixture().spawn_id, server_name: 'Monza' } as never);
     for (const extra of ctx.sent.slice(1)) {
       expect(extra.delete).toHaveBeenCalledOnce();
     }
+  });
+
+  it('leaves out players who are not on the server, looking up at most 100 at a time', async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => String(123456789012345678n + BigInt(i)));
+    const onServer = ids.filter((_, i) => i % 2 === 0);
+    const ctx = setup({}, [], ids.map((id) => ({ discord_user_id: id, characters: [] })));
+    ctx.channel.guild.members.fetch = memberFetch((id) => onServer.includes(id));
+    notifier = ctx.notifier;
+
+    await notifier.onSpawned(spawnFixture());
+
+    expect(ctx.channel.guild.members.fetch.mock.calls.map(([arg]) => (arg as { user: string[] }).user.length)).toEqual([100, 100, 50]);
+    // 125 players do not fit into one message: the rest get a new one, not an edit.
+    expect(ctx.sent).toHaveLength(2);
+    expect(ctx.sent.flatMap(({ payload }) => payload.allowedMentions.users)).toEqual(onServer);
+    expect(ctx.sent[0]!.edit).not.toHaveBeenCalled();
+  });
+
+  it('pings everyone when the server members cannot be checked', async () => {
+    const ctx = setup();
+    ctx.channel.guild.members.fetch.mockRejectedValue(new Error('timeout'));
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined);
+    notifier = ctx.notifier;
+
+    await notifier.onSpawned(spawnFixture());
+
+    expect(ctx.sent[0]!.payload.content).toBe('**Dragon Warden** <@42>');
   });
 
   it('also sends targeted DMs when enabled', async () => {
@@ -276,6 +322,21 @@ describe('Notifier', () => {
 
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(active.delete).toHaveBeenCalledOnce();
+  });
+
+  it('startup sweep deletes extra pings left from before a restart, and nothing else without buttons', async () => {
+    const plain = (id: string, content: string, author = BOT_ID) => ({ id, content, author: { id: author }, embeds: [], components: [], delete: vi.fn().mockResolvedValue(undefined) });
+    const left = plain('1', '⬆️ **Dragon Warden** <@42>');
+    const notice = plain('2', '💀 **Dragon Warden** is dead');
+    const foreign = plain('3', '⬆️ **Dragon Warden**', 'someone');
+    const ctx = setup({}, [left, notice, foreign] as never);
+    notifier = ctx.notifier;
+
+    await notifier.sweepChannels();
+
+    expect(left.delete).toHaveBeenCalledOnce();
+    expect(notice.delete).not.toHaveBeenCalled();
+    expect(foreign.delete).not.toHaveBeenCalled();
   });
 
   it('marks the alert dead, pings the players on the way and removes it only at expiry', async () => {
@@ -459,7 +520,7 @@ describe('Notifier with the bot on several servers', () => {
         guild: {
           id,
           name: id,
-          members: { fetch: vi.fn(async (userId: string) => (id === 'guild-a' || membersOfB.includes(userId) ? { id: userId } : Promise.reject(new Error('Unknown Member')))) },
+          members: { fetch: memberFetch((userId) => id === 'guild-a' || membersOfB.includes(userId)) },
           roles: { cache: new Collection() },
         },
         send: vi.fn().mockResolvedValue({ id: `msg-${id}`, edit: vi.fn(), delete: vi.fn() }),
@@ -475,7 +536,7 @@ describe('Notifier with the bot on several servers', () => {
       pingCleanupMs: 1_000,
       channels,
     });
-    return { notifier, a: guilds[0]!.channel, b: guilds[1]!.channel };
+    return { notifier, api, a: guilds[0]!.channel, b: guilds[1]!.channel };
   }
 
   it('posts to the channel chosen on the website, whatever its name', async () => {
@@ -523,6 +584,16 @@ describe('Notifier with the bot on several servers', () => {
 
     expect(a.send).toHaveBeenCalledOnce();
     expect(b.send).toHaveBeenCalledOnce();
+  });
+
+  it('pings on each server only the players who are on it', async () => {
+    const { notifier, api, a, b } = twoServers(['43']);
+    api.getRecipients.mockResolvedValue([{ discord_user_id: '42', characters: [] }, { discord_user_id: '43', characters: [] }]);
+
+    await notifier.onSpawned(spawnFixture());
+
+    expect(a.send.mock.calls[0]![0].content).toBe('**Dragon Warden** <@42> <@43>');
+    expect(b.send.mock.calls[0]![0].content).toBe('**Dragon Warden** <@43>');
   });
 
   it('broadcasts a message to the alert channels of every server, past one that refuses it', async () => {

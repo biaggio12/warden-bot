@@ -24,7 +24,10 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   i publikuje `WardenSpawnedEvent` przez Symfony Messenger (transport AMQP, serializer JSON).
 - **Bot** odbiera zdarzenie i publikuje alert na kanale `#wardens-<świat>` (np. `#wardens-monza`)
   w każdej gildii, w której jest. Treść alertu to nazwa Wardena i wzmianki (`@`) graczy, którym go
-  brakuje (połączony Discord, postać na tym świecie bez tego potwora, bez zgłaszającego). Role z
+  brakuje (połączony Discord, postać na tym świecie bez tego potwora, bez zgłaszającego), ale tylko tych,
+  którzy są na danym serwerze. Wzmianki, które nie mieszczą się w jednej wiadomości, idą w kolejnych nowych
+  wiadomościach, odpowiedziach na alert (edycja nikogo nie pinguje). Znikają dopiero z końcem zgłoszenia, bo
+  skasowanie wiadomości zabiera też powiadomienie. Role z
   `DISCORD_PING_ROLE_IDS` (ID po przecinku) są pingowane przy każdym alercie, ale tylko na serwerze,
   który ma daną rolę. Rola musi być „mentionable” albo bot musi mieć *Mention @everyone, @here and All Roles*. Po
   `DISCORD_PING_CLEANUP_SECONDS` (domyślnie 1 s) bot edytuje treść tak, że zostaje sama nazwa

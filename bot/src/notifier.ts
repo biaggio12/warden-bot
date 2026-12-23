@@ -10,8 +10,10 @@ import {
   bestiaryUrlOf,
   buildSpawnMessage,
   chunkMentions,
+  extraPingHeadline,
   finishedButtonRows,
   finishedEmbed,
+  isExtraPing,
   isFinishedAlert,
   killNotice,
   killedAlert,
@@ -26,6 +28,10 @@ import type { MonsterCatalog } from './monsterCatalog.js';
 import { SpawnRegistry, type CloseReason, type SentMessage } from './spawnRegistry.js';
 
 const DM_CONCURRENCY = 5;
+/** Discord looks up at most this many members by id in one request. */
+const MEMBER_LOOKUP_LIMIT = 100;
+/** The alert waits for the member lookup, so a slow answer is given up on soon. */
+const MEMBER_LOOKUP_TIMEOUT_MS = 3_000;
 /** How far back the startup sweep looks in each alert channel. */
 const SWEEP_MESSAGE_LIMIT = 100;
 
@@ -57,6 +63,8 @@ export class Notifier {
   private readonly bestiaryUrl: string | undefined;
   private readonly presence: AlertPresence;
   private readonly channels: AlertChannels;
+  /** Pings that did not fit into the alert, by report; they go when the alert is over. */
+  private readonly extraPings = new Map<string, Message[]>();
   private readonly timers = new Set<NodeJS.Timeout>();
   /** Reports whose alerts are still being posted; a kill or expiry of one waits for it. */
   private readonly announcing = new Map<string, Promise<void>>();
@@ -106,8 +114,11 @@ export class Notifier {
     if (channels.length === 0) {
       console.warn(`[notify] No alert channel for ${spawn.server_name} (#${this.channelName(spawn.server_name)} or one chosen on the website) for this report`);
     }
+    const pinged = new Set<string>();
     for (const channel of channels) {
-      await this.postAlert(channel, spawn, mentionIds);
+      const present = await this.membersAmong(channel, mentionIds);
+      present.forEach((id) => pinged.add(id));
+      await this.postAlert(channel, spawn, present);
     }
 
     await runLimited(this.options.directMessages ? recipients : [], DM_CONCURRENCY, async (recipient) => {
@@ -123,7 +134,7 @@ export class Notifier {
     });
 
     console.info(
-      `[notify] ${spawn.monster.name} @ ${spawn.server_name}: ${channels.length} channel(s), ${mentionIds.length} player(s) pinged` +
+      `[notify] ${spawn.monster.name} @ ${spawn.server_name}: ${channels.length} channel(s), ${pinged.size} player(s) pinged` +
         (this.options.directMessages ? ' and messaged' : ''),
     );
   }
@@ -154,6 +165,27 @@ export class Notifier {
   }
 
   /**
+   * Those of the players who are on the channel's server: a mention of anyone else pings
+   * nobody and takes up room. Players whose lookup failed stay in, so nobody misses a ping.
+   */
+  private async membersAmong(channel: TextChannel, userIds: string[]): Promise<string[]> {
+    const lookups: Promise<string[]>[] = [];
+    for (let i = 0; i < userIds.length; i += MEMBER_LOOKUP_LIMIT) {
+      const ids = userIds.slice(i, i + MEMBER_LOOKUP_LIMIT);
+      lookups.push(
+        channel.guild.members
+          .fetch({ user: ids, time: MEMBER_LOOKUP_TIMEOUT_MS })
+          .then((members) => ids.filter((id) => members.has(id)))
+          .catch((error: Error) => {
+            console.warn(`[notify] Could not check who is on ${channel.guild.name}, pinging all ${ids.length}:`, error.message);
+            return ids;
+          }),
+      );
+    }
+    return (await Promise.all(lookups)).flat();
+  }
+
+  /**
    * Players with a linked Discord account and a character on that world missing the
    * monster (the reporter excluded). A failure only costs the pings, not the alert.
    */
@@ -168,14 +200,17 @@ export class Notifier {
 
   /**
    * Sends the alert with the mentions in its content (that is what pings people), then
-   * after pingCleanupMs edits the content down to the headline. Mentions that do not
-   * fit into one message go into extra messages, which are deleted at that point.
+   * after pingCleanupMs edits the content down to the headline. Mentions that do not fit
+   * into one message go into new messages replying to the alert (an edit would not ping
+   * anyone). Those are edited down as well, not deleted: a deleted message takes the
+   * notification with it. They are removed when the alert is over.
    * Configured roles are pinged too, on the servers that have them.
    */
   private async postAlert(channel: TextChannel, spawn: WardenSpawned, mentionIds: string[]): Promise<void> {
     const headline = alertHeadline(spawn);
+    const extraHeadline = extraPingHeadline(spawn);
     const roleIds = (this.options.pingRoleIds ?? []).filter((id) => channel.guild.roles.cache.has(id));
-    const [first, ...overflow] = mentionChunks(headline, mentionIds, undefined, roleIds);
+    const [first, ...overflow] = mentionChunks(headline, mentionIds, undefined, roleIds, extraHeadline);
     const allowedMentions = (content: string) => ({ parse: [], ...chunkMentions(content, mentionIds, roleIds) });
 
     let alert: Message;
@@ -190,7 +225,9 @@ export class Notifier {
     const extra: Message[] = [];
     for (const content of overflow) {
       try {
-        extra.push(await channel.send({ content, allowedMentions: allowedMentions(content) }));
+        const message = await channel.send({ content, allowedMentions: allowedMentions(content), reply: { messageReference: alert.id, failIfNotExists: false } });
+        extra.push(message);
+        this.extraPings.set(spawn.spawn_id, [...(this.extraPings.get(spawn.spawn_id) ?? []), message]);
       } catch (error) {
         console.warn(`[notify] Could not send extra pings in #${channel.name}:`, (error as Error).message);
       }
@@ -199,7 +236,7 @@ export class Notifier {
     if (mentionIds.length > 0 || roleIds.length > 0) {
       this.schedule(this.options.pingCleanupMs, async () => {
         await ignoreUnknownMessage(alert.edit({ content: headline }), 'strip pings from');
-        await Promise.all(extra.map((message) => ignoreUnknownMessage(message.delete(), 'delete ping message')));
+        await Promise.all(extra.map((message) => ignoreUnknownMessage(message.edit({ content: extraHeadline }), 'strip pings from')));
       });
     }
   }
@@ -210,6 +247,12 @@ export class Notifier {
     if (!handled) {
       console.info(`[notify] Spawn ${event.spawn_id} expired (not tracked or already handled)`);
     }
+  }
+
+  private async deleteExtraPings(spawnId: string): Promise<void> {
+    const messages = this.extraPings.get(spawnId) ?? [];
+    this.extraPings.delete(spawnId);
+    await Promise.all(messages.map((message) => ignoreUnknownMessage(message.delete(), 'delete extra ping')));
   }
 
   /**
@@ -246,6 +289,7 @@ export class Notifier {
       return;
     }
     await this.announcing.get(event.spawn_id)?.catch(() => undefined);
+    await this.deleteExtraPings(event.spawn_id);
     let deleted = 0;
     const tracked = this.registry.discard(event.spawn_id);
     if (tracked) {
@@ -360,7 +404,13 @@ export class Notifier {
         continue;
       }
 
+      const tracked = new Set([...this.extraPings.values()].flat().map((message) => message.id));
       for (const message of messages.values()) {
+        // Extra pings from before the restart: their players were notified long ago.
+        if (message.author.id === botId && isExtraPing(message) && !tracked.has(message.id)) {
+          await ignoreUnknownMessage(message.delete(), 'delete extra ping');
+          continue;
+        }
         const alert = message.author.id === botId ? parsePostedAlert(message) : null;
         if (!alert || (alert.spawnId && this.registry.get(alert.spawnId)) || (!this.options.deleteExpired && isFinishedAlert(message))) {
           continue;
@@ -425,6 +475,7 @@ export class Notifier {
 
   dispose(): void {
     this.registry.clear();
+    this.extraPings.clear();
     for (const timer of this.timers) {
       clearTimeout(timer);
     }
@@ -445,6 +496,7 @@ export class Notifier {
       console.info(`[dry-run] ${spawn.monster.name} @ ${spawn.server_name} ${reason}`);
       return;
     }
+    await this.deleteExtraPings(spawn.spawn_id);
     await runLimited(messages, DM_CONCURRENCY, async ({ channelId, messageId, note }) => {
       try {
         await this.presence.close(messageId);
