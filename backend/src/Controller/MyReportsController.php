@@ -5,7 +5,7 @@ namespace App\Controller;
 use App\Entity\User;
 use App\Http\Problem;
 use App\Service\ReportScoring;
-use App\Service\StatsService;
+use App\Service\StatsWindow;
 use Psr\Clock\ClockInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -30,16 +30,18 @@ final class MyReportsController extends AbstractController
         ReportScoring $scoring,
         ClockInterface $clock,
         #[MapQueryParameter] string $period = '30d',
+        #[MapQueryParameter] ?string $from = null,
+        #[MapQueryParameter] ?string $to = null,
     ): JsonResponse {
-        if (!\array_key_exists($period, StatsService::PERIODS)) {
-            return Problem::response(400, 'period must be one of: '.implode(', ', array_keys(StatsService::PERIODS)).'.');
-        }
         $now = $clock->now();
-        $days = StatsService::PERIODS[$period];
-        // The same days as the Stats tab and the points leaderboard.
-        $since = null === $days ? new \DateTimeImmutable('1970-01-01 00:00:00') : $now->setTime(0, 0)->modify(\sprintf('-%d days', $days - 1));
+        try {
+            // The same days as the Stats tab and the points leaderboard.
+            $window = StatsWindow::resolve($period, $from, $to, $now);
+        } catch (\InvalidArgumentException $e) {
+            return Problem::response(400, $e->getMessage());
+        }
 
-        $reports = $scoring->explain((int) $user->getId(), $since, $now->modify('+1 second'), $now, self::MAX);
+        $reports = $scoring->explain((int) $user->getId(), $window->since, $window->until, $now, self::MAX);
         $outcomes = ['counted' => 0, 'waiting' => 0, 'unconfirmed' => 0, 'duplicate' => 0];
         foreach ($reports as $report) {
             ++$outcomes[$report['outcome']];
@@ -47,6 +49,8 @@ final class MyReportsController extends AbstractController
 
         return $this->json([
             'period' => $period,
+            'from' => $window->isCustom() ? $window->chartFrom->format('Y-m-d') : null,
+            'to' => $window->isCustom() ? $window->chartTo->format('Y-m-d') : null,
             'points' => array_sum(array_column($reports, 'points')),
             'outcomes' => $outcomes,
             'reports' => \array_slice($reports, 0, self::SHOWN),

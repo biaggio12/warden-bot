@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { endpoints } from '../api/endpoints';
 import type { AdminDuel } from '../api/types';
 import DuelReviewSection from './DuelReviewSection';
@@ -21,6 +21,10 @@ const duel: AdminDuel = {
 };
 
 describe('DuelReviewSection', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.mocked(endpoints.admin.duels).mockResolvedValue({
       from: '2026-10-21T00:00:00Z',
@@ -108,6 +112,9 @@ describe('DuelReviewSection', () => {
   });
 
   it('does not ask for an end before the start', async () => {
+    // Pin "today" before the picked start, so the default range ends before it and no valid range is ever picked.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 25, 12));
     render(<DuelReviewSection />);
     await screen.findByRole('list', { name: 'Duel pairs' });
     const calls = vi.mocked(endpoints.admin.duels).mock.calls.length;

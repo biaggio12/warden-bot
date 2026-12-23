@@ -301,6 +301,16 @@ function Field({ label, error, hint, children }: { label: string; error: string 
   );
 }
 
+/** How many players clicked [OMW] on the report's Discord alerts. */
+function OnMyWay({ count }: { count?: number }) {
+  if (count === undefined) return null;
+  return (
+    <p className="mt-1 text-sm text-muted">
+      🏃 On the way: <span className={`font-semibold ${count > 0 ? 'text-ink' : ''}`}>{count === 0 ? 'nobody yet' : `${count} ${count === 1 ? 'player' : 'players'}`}</span>
+    </p>
+  );
+}
+
 /** Which of the viewer's characters on that world still need this Warden. */
 function YourCharacters({ spawn }: { spawn: WardenSpawn }) {
   const mine = spawn.your_characters;
@@ -381,6 +391,7 @@ function ActiveSpawns({ server, spawns, onClosed }: ActiveSpawnsProps) {
                     <p className="mt-1 text-sm text-muted">
                       Reported by <span className="font-semibold text-ink">{reporterName(spawn)}</span>
                     </p>
+                    <OnMyWay count={spawn.on_my_way} />
                     <YourCharacters spawn={spawn} />
                   </div>
                 </div>
