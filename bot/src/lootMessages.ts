@@ -101,7 +101,7 @@ export function lootRequestMessage(report: LootReport, channel: { id: string; gu
   return {
     content:
       `${ask}: ${titleOf(report)}, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}.\n` +
-      `<@${report.reported_by_discord_user_id}>, who reported the boss, is asking. It will be posted in <#${channel.id}> on **${escapeMarkdown(channel.guild.name)}**.${until}`,
+      `${report.reported_by_discord_user_id ? `<@${report.reported_by_discord_user_id}>, who reported the boss,` : 'The player who reported the boss'} is asking. It will be posted in <#${channel.id}> on **${escapeMarkdown(channel.guild.name)}**.${until}`,
     components: [addScreenshotRow(report.spawn_id)],
   };
 }

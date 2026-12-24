@@ -4,7 +4,7 @@ import { AlertChannels } from '../src/alertChannels.js';
 import { ApiError, type ApiClient } from '../src/api.js';
 import { InteractionHandler } from '../src/interactions.js';
 import { LootDesk } from '../src/loot.js';
-import { lootPanel, lootReportMenu, parseLootId, type LootPlayer, type LootReport } from '../src/lootMessages.js';
+import { lootPanel, lootReportMenu, lootRequestMessage, parseLootId, type LootPlayer, type LootReport } from '../src/lootMessages.js';
 import { MonsterCatalog } from '../src/monsterCatalog.js';
 
 const ID = '0197a000-0000-7000-8000-000000000001';
@@ -218,6 +218,12 @@ describe('the reporter’s list', () => {
     expect(api.remindAboutLoot).toHaveBeenCalledWith(ID, BOB);
     expect(client.users.send).toHaveBeenCalledTimes(1);
     expect(idsOf(lastReply(remind))).toEqual([`lremind|${ID}`]);
+  });
+
+  it('does not name a reporter without Discord', () => {
+    const message = (reporter: string | null) => lootRequestMessage(report([], { reported_by_discord_user_id: reporter }), { id: 'c1', guild: { name: 'Guild' } }, true).content;
+    expect(message(REPORTER)).toContain(`\n<@${REPORTER}>, who reported the boss, is asking.`);
+    expect(message(null)).toContain('\nThe player who reported the boss is asking.');
   });
 
   it('has no controls once it is closed', () => {
