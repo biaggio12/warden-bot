@@ -1,7 +1,7 @@
 import { ChannelType, DiscordAPIError, escapeMarkdown, type Client, type Message, type TextChannel } from 'discord.js';
 import type { AlertChannels } from './alertChannels.js';
 import { AlertPresence } from './alertPresence.js';
-import { bossKillNotice, bossPresence, buildBossMessage, expiredBossAlert, killedBossAlert, parseBossAlert, roleKey } from './bossMessages.js';
+import { bossKillNotice, bossPresence, buildBossMessage, expiredBossAlert, killedBossAlert, parseBossAlert, rolesOfBoss } from './bossMessages.js';
 import type { BossDeleted, BossExpired, BossKilled, BossSpawned } from './events.js';
 import { chunkMentions, killerOf, monsterNameOfAlert, presenceOf, withPresence } from './messages.js';
 import { ignoreUnknownMessage } from './notifier.js';
@@ -22,8 +22,8 @@ export interface BossNotifierOptions {
 }
 
 /**
- * Alerts about Nemesis bosses. Simpler than the Wardens' Notifier: a report
- * from the website pings the role named after the boss, one from Discord nobody, and the alert's own embed holds everything
+ * Alerts about Nemesis bosses. Simpler than the Wardens' Notifier: the
+ * boss's role is pinged, unless the report was made by tagging it, and the alert's own embed holds everything
  * needed after a restart.
  */
 export class BossNotifier {
@@ -58,9 +58,9 @@ export class BossNotifier {
     }
     const posted: Message[] = [];
     for (const channel of channels) {
-      const ping = spawn.from_discord ? null : this.pingFor(spawn, channel);
+      const ping = spawn.role_tagged ? null : this.pingFor(spawn, channel);
       if (ping?.roleIds.length === 0) {
-        console.warn(`[boss] ${channel.guild.name} has no role named "${spawn.boss.name}": the alert pings nobody there`);
+        console.warn(`[boss] ${channel.guild.name} has no role for "${spawn.boss.name}": the alert pings nobody there`);
       }
       try {
         // The nonce makes Discord answer a repeated send with the message it already has, in
@@ -98,14 +98,13 @@ export class BossNotifier {
   }
 
   /**
-   * The line above the embed. The server's role named after the boss (case and apostrophe
-   * style aside) says it all; without one it is the boss's name and the fallback roles.
+   * The line above the embed. The server's role for the boss (see rolesOfBoss) says it all; without one it is the boss's name and the fallback roles.
    * It stays as it is: a role mention names the boss, unlike a list of players.
    */
   private pingFor(spawn: BossSpawned, channel: TextChannel): { content: string; roleIds: string[] } {
     const roles = channel.guild.roles.cache;
     const mention = (ids: string[]) => ids.map((id) => `<@&${id}>`);
-    const named = roles.filter((role) => roleKey(role.name) === roleKey(spawn.boss.name)).map((role) => role.id);
+    const named = rolesOfBoss([...roles.values()], spawn.boss.name).map((role) => role.id);
     if (named.length > 0) {
       return { content: mention(named).join(' '), roleIds: named };
     }

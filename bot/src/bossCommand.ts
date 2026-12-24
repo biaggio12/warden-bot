@@ -38,7 +38,7 @@ export function pickedSpot(boss: Boss, value: string): string | null {
 
 export const bossCommand = new SlashCommandBuilder()
   .setName('nemesis')
-  .setDescription('Report a Nemesis boss - posts the alert in #nemesis-<world>')
+  .setDescription('Report a Nemesis boss - pings the boss role in #nemesis-<world>')
   .addStringOption((o) => o.setName('boss').setDescription('Which boss appeared').setRequired(true).setAutocomplete(true))
   .addStringOption((o) => o.setName('location').setDescription('Only if it is not at its usual spot (optional)').setMaxLength(255))
   .addStringOption((o) => o.setName('info').setDescription('Additional info (optional)').setMaxLength(500));
@@ -75,7 +75,7 @@ export class BossCommand {
       location_description: location,
       additional_info: interaction.options.getString('info'),
       discord_guild_id: interaction.guildId,
-      from_discord: true,
+      role_tagged: false,
     });
     await interaction.editReply({
       components: [],

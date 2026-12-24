@@ -2,7 +2,7 @@ import { ActionRowBuilder, ComponentType, MessageFlags, escapeMarkdown, type Mes
 import type { AlertChannels } from './alertChannels.js';
 import { ApiError, type ApiClient, type Boss } from './api.js';
 import { SPOT_TIMEOUT_MS, pickedSpot, spotMenu } from './bossCommand.js';
-import { roleKey } from './bossMessages.js';
+import { rolesOfBoss } from './bossMessages.js';
 import type { CachedList, MonsterCatalog } from './monsterCatalog.js';
 import { ignoreUnknownMessage } from './notifier.js';
 
@@ -32,8 +32,10 @@ export class BossMentions {
     if (!world) {
       return;
     }
-    const keys = new Set(message.mentions.roles.map((role) => roleKey(role.name)));
-    for (const boss of (await this.bosses.get()).filter((b) => keys.has(roleKey(b.name)))) {
+    const bosses = await this.bosses.get();
+    // A role that names several bosses does not say which of them is there.
+    const tagged = message.mentions.roles.map((role) => bosses.filter((b) => rolesOfBoss([role], b.name).length > 0)).filter((found) => found.length === 1);
+    for (const boss of new Set(tagged.flat())) {
       try {
         await this.report(message, boss, world);
       } catch (error) {
@@ -62,7 +64,7 @@ export class BossMentions {
       location_description: location,
       additional_info: null,
       discord_guild_id: message.guildId,
-      from_discord: true,
+      role_tagged: true,
     });
   }
 

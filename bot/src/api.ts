@@ -38,8 +38,8 @@ export interface BossReport {
   location_description: string | null;
   additional_info: string | null;
   discord_guild_id: string | null;
-  /** Always true from the bot: only reports from the website ping the boss's role. */
-  from_discord: true;
+  /** Reported by tagging the boss's role, so the alert does not ping it again. */
+  role_tagged: boolean;
 }
 
 export interface SpawnReport {

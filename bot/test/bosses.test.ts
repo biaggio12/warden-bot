@@ -4,7 +4,7 @@ import { AlertChannels } from '../src/alertChannels.js';
 import { AlertPresence } from '../src/alertPresence.js';
 import { ApiError, type ApiClient, type Boss } from '../src/api.js';
 import { BossCommand } from '../src/bossCommand.js';
-import { parseBossAlert, parseBossButton } from '../src/bossMessages.js';
+import { parseBossAlert, parseBossButton, rolesOfBoss } from '../src/bossMessages.js';
 import { BossMentions } from '../src/bossMentions.js';
 import { BossNotifier, type BossNotifierOptions } from '../src/bossNotifier.js';
 import { parseEvent, type BossSpawned } from '../src/events.js';
@@ -27,7 +27,7 @@ const boss = (overrides: Partial<BossSpawned> = {}): BossSpawned => ({
   reported_by_characters: ['Sir Tester'],
   reported_by_name: null,
   discord_guild_id: null,
-  from_discord: false,
+  role_tagged: false,
   created_at: '2026-12-24T12:00:00Z',
   expires_at: '2026-12-24T12:30:00Z',
   ...overrides,
@@ -136,9 +136,9 @@ describe('BossNotifier', () => {
     expect(sent[0].edit).not.toHaveBeenCalled();
   });
 
-  it("posts the embed alone for a report from Discord", async () => {
+  it("posts the embed alone when the player tagged the role", async () => {
     const { notifier, sent } = setup();
-    await notifier.onSpawned(boss({ from_discord: true }));
+    await notifier.onSpawned(boss({ role_tagged: true }));
 
     expect(sent[0].payload.content).toBeUndefined();
     expect(sent[0].embeds[0].title).toBe('👹 Ferumbras');
@@ -350,7 +350,7 @@ describe('/nemesis and its buttons', () => {
       location_description: null,
       additional_info: null,
       discord_guild_id: 'guild-1',
-      from_discord: true,
+      role_tagged: false,
     });
     expect(i.editReply).toHaveBeenCalledWith({ components: [], content: expect.stringContaining('#nemesis-monza') });
   });
@@ -419,6 +419,20 @@ describe('/nemesis and its buttons', () => {
   });
 });
 
+describe('rolesOfBoss', () => {
+  const found = (boss: string, ...names: string[]) => rolesOfBoss(names.map((name) => ({ name })), boss).map((role) => role.name);
+
+  it('finds the roles with the whole name of the boss in theirs', () => {
+    expect(found('Robby the Reckless', 'Bank-Carlin Robby The Reckless', 'Bank-Carlin')).toEqual(['Bank-Carlin Robby The Reckless']);
+    expect(found("Gaz'haragoth", '[Boss] Gaz’haragoth!')).toEqual(['[Boss] Gaz’haragoth!']);
+    expect(found('Tyrn', 'Tyrna', 'Styrn', 'Tyrnów')).toEqual([]);
+  });
+
+  it('prefers the role named exactly after it', () => {
+    expect(found('Dracola', 'Dracola hunters', 'dracola')).toEqual(['dracola']);
+  });
+});
+
 describe('tagging a boss in a Nemesis channel', () => {
   const BOSSES: Boss[] = [
     { id: 24, name: 'Dracola', spots: ["Ashfalor's throneroom"] },
@@ -447,13 +461,15 @@ describe('tagging a boss in a Nemesis channel', () => {
       prompt: reply,
     };
   };
-  const report = { boss_id: 24, server_name: 'Monza', location_description: null, additional_info: null, discord_guild_id: 'guild-1', from_discord: true };
+  const report = { boss_id: 24, server_name: 'Monza', location_description: null, additional_info: null, discord_guild_id: 'guild-1', role_tagged: true };
 
   it('reports it', async () => {
     const { api, handler } = mentions();
     await handler.handle(message('dracola') as never);
+    await handler.handle(message('Throneroom - Dracola') as never);
+    await handler.handle(message('Dracola & Tyrn') as never); // which one?
 
-    expect(api.reportBoss.mock.calls).toEqual([['7', report]]);
+    expect(api.reportBoss.mock.calls).toEqual([['7', report], ['7', report]]);
   });
 
   it('ignores other channels, other roles, bots and bosses already reported', async () => {

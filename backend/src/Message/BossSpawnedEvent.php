@@ -22,13 +22,13 @@ final readonly class BossSpawnedEvent
         public ?string $discordGuildId,
         public \DateTimeImmutable $createdAt,
         public \DateTimeImmutable $expiresAt,
-        /** Reported on Discord: the alert pings nobody. */
-        public bool $fromDiscord = false,
+        /** Reported by tagging the boss's role: the alert pings nobody. */
+        public bool $roleTagged = false,
     ) {
     }
 
     /** @param array{characters: list<string>, discord_name: ?string} $reportedBy see ReporterInfo */
-    public static function fromSpawn(BossSpawn $spawn, array $reportedBy, bool $fromDiscord = false): self
+    public static function fromSpawn(BossSpawn $spawn, array $reportedBy, bool $roleTagged = false): self
     {
         return new self(
             spawnId: $spawn->getId()->toRfc4122(),
@@ -43,7 +43,7 @@ final readonly class BossSpawnedEvent
             discordGuildId: $spawn->getDiscordGuildId(),
             createdAt: $spawn->getCreatedAt(),
             expiresAt: $spawn->getExpiresAt(),
-            fromDiscord: $fromDiscord,
+            roleTagged: $roleTagged,
         );
     }
 }

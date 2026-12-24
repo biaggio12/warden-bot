@@ -123,7 +123,19 @@ export function bossDeadConfirmation(spawnId: string, bossName: string): BaseMes
   };
 }
 
+/**
+ * The roles that stand for a boss: named exactly after it, else those with its whole name
+ * in theirs ("Bank-Carlin Robby The Reckless").
+ */
+export function rolesOfBoss<T extends { name: string }>(roles: T[], bossName: string): T[] {
+  const boss = roleKey(bossName);
+  const exact = roles.filter((role) => roleKey(role.name) === boss);
+  if (exact.length > 0) return exact;
+  const words = new RegExp(`(?<![\\p{L}\\p{N}])${boss.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u');
+  return roles.filter((role) => words.test(roleKey(role.name)));
+}
+
 /** Role and boss names are compared like this: case and apostrophe style do not matter. */
-export function roleKey(name: string): string {
+function roleKey(name: string): string {
   return name.trim().toLowerCase().replace(/[’‘`]/g, "'");
 }

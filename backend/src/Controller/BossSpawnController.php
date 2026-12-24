@@ -143,7 +143,7 @@ final class BossSpawnController extends AbstractController
         }
 
         // Only after the commit: a click on the alert must find the report.
-        $this->bus->dispatch(BossSpawnedEvent::fromSpawn($spawn, $this->reporters->ofPlayer($user, $spawn->getServerName()), $payload->fromDiscord));
+        $this->bus->dispatch(BossSpawnedEvent::fromSpawn($spawn, $this->reporters->ofPlayer($user, $spawn->getServerName()), $payload->roleTagged));
 
         return $this->json($this->view($spawn), 201);
     }
