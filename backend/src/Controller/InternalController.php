@@ -6,8 +6,12 @@ use App\Dto\LinkDiscordRequest;
 use App\Dto\UpdatePresenceRequest;
 use App\Entity\WardenSpawnPresence;
 use App\Entity\AlertChannel;
+use App\Entity\BossSpawnPresence;
+use App\Enum\AlertKind;
 use App\Http\Problem;
 use App\Repository\AlertChannelRepository;
+use App\Repository\BossSpawnPresenceRepository;
+use App\Repository\BossSpawnRepository;
 use App\Repository\CharacterRepository;
 use App\Repository\UserRepository;
 use App\Repository\WardenSpawnPresenceRepository;
@@ -34,7 +38,10 @@ final class InternalController extends AbstractController
     #[Route('/alert-channels', name: 'api_internal_alert_channels', methods: ['GET'])]
     public function alertChannels(AlertChannelRepository $assignments): JsonResponse
     {
-        return $this->json(['alert_channels' => array_map(static fn (AlertChannel $a): array => $a->toArray(), $assignments->all())]);
+        $of = static fn (AlertKind $kind): array => array_map(static fn (AlertChannel $a): array => $a->toArray(), $assignments->all($kind));
+
+        // Two lists: a bot from before the bosses keeps reading only the Wardens' channels.
+        return $this->json(['alert_channels' => $of(AlertKind::Warden), 'boss_channels' => $of(AlertKind::Boss)]);
     }
 
     /**
@@ -121,6 +128,38 @@ final class InternalController extends AbstractController
             $em->persist($presence);
         }
         $presence->replace($payload->onMyWay, $payload->onSite, $clock->now());
+        $em->flush();
+
+        return $this->json(['on_my_way' => $presence->getOnMyWay(), 'on_site' => $presence->getOnSite()]);
+    }
+
+    /** The full [OMW] / [On site] lists of one boss alert, like those of the Wardens above. */
+    #[Route('/boss-spawns/{spawn_id}/presence/{message_id}', name: 'api_internal_boss_presence_get', methods: ['GET'], requirements: ['message_id' => '\d{5,20}'])]
+    public function bossPresence(string $spawn_id, string $message_id, BossSpawnRepository $spawns, BossSpawnPresenceRepository $presences): JsonResponse
+    {
+        $spawn = $spawns->findByIdString($spawn_id) ?? throw $this->createNotFoundException('Report not found.');
+        $presence = $presences->findOneByAlert($spawn, $message_id);
+
+        return $this->json(['on_my_way' => $presence?->getOnMyWay() ?? [], 'on_site' => $presence?->getOnSite() ?? []]);
+    }
+
+    #[Route('/boss-spawns/{spawn_id}/presence/{message_id}', name: 'api_internal_boss_presence_put', methods: ['PUT'], requirements: ['message_id' => '\d{5,20}'])]
+    public function updateBossPresence(
+        string $spawn_id,
+        string $message_id,
+        #[MapRequestPayload] UpdatePresenceRequest $payload,
+        BossSpawnRepository $spawns,
+        BossSpawnPresenceRepository $presences,
+        EntityManagerInterface $em,
+        ClockInterface $clock,
+    ): JsonResponse {
+        $spawn = $spawns->findByIdString($spawn_id) ?? throw $this->createNotFoundException('Report not found.');
+        $presence = $presences->findOneByAlert($spawn, $message_id);
+        if (null === $presence) {
+            $presence = new BossSpawnPresence($spawn, $message_id, $clock->now());
+            $em->persist($presence);
+        }
+        $presence->replace($payload->onMyWay, $payload->onSite, $payload->names, $clock->now());
         $em->flush();
 
         return $this->json(['on_my_way' => $presence->getOnMyWay(), 'on_site' => $presence->getOnSite()]);

@@ -6,6 +6,7 @@ use App\Dto\SetAlertChannelRequest;
 use App\Entity\AdminAction;
 use App\Entity\AlertChannel;
 use App\Entity\User;
+use App\Enum\AlertKind;
 use App\Http\Problem;
 use App\Repository\AlertChannelRepository;
 use App\Security\AdminPolicy;
@@ -25,7 +26,7 @@ use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 /**
  * Admins pick, per Discord server and world, the channel that gets the alerts. The bot
  * reads the choice by channel id (InternalController); a world without one keeps using
- * the channel named <prefix><world>.
+ * the channel named <prefix><world>. `?kind=boss` manages the Nemesis channels instead.
  */
 #[Route('/api/v1/admin/alert-channels')]
 final class AlertChannelController extends AbstractController
@@ -43,13 +44,13 @@ final class AlertChannelController extends AbstractController
 
     /** The bot's servers with their text channels, the worlds and the current choices. */
     #[Route('', name: 'api_admin_alert_channels', methods: ['GET'])]
-    public function list(#[CurrentUser] User $admin, #[MapQueryParameter] bool $refresh = false): JsonResponse
+    public function list(#[CurrentUser] User $admin, #[MapQueryParameter] bool $refresh = false, #[MapQueryParameter] AlertKind $kind = AlertKind::Warden): JsonResponse
     {
-        return $this->notAdmin($admin) ?? $this->state($refresh);
+        return $this->notAdmin($admin) ?? $this->state($kind, $refresh);
     }
 
     #[Route('', name: 'api_admin_alert_channels_set', methods: ['PUT'])]
-    public function set(#[CurrentUser] User $admin, #[MapRequestPayload] SetAlertChannelRequest $payload): JsonResponse
+    public function set(#[CurrentUser] User $admin, #[MapRequestPayload] SetAlertChannelRequest $payload, #[MapQueryParameter] AlertKind $kind = AlertKind::Warden): JsonResponse
     {
         if ($denied = $this->notAdmin($admin)) {
             return $denied;
@@ -74,30 +75,30 @@ final class AlertChannelController extends AbstractController
             return $this->invalid('channel_id', 'No such text channel on this Discord server.');
         }
         $taken = $this->assignments->findOneByChannel($channelId);
-        if (null !== $taken && ($taken->getGuildId() !== $guildId || $taken->getServerName() !== $world)) {
-            return $this->invalid('channel_id', \sprintf('#%s already gets the alerts of %s.', $channel['name'], $taken->getServerName()));
+        if (null !== $taken && ($taken->getGuildId() !== $guildId || $taken->getServerName() !== $world || $taken->getKind() !== $kind)) {
+            return $this->invalid('channel_id', \sprintf('#%s already gets the %s alerts of %s.', $channel['name'], $this->label($taken->getKind()), $taken->getServerName()));
         }
 
         $now = $this->clock->now();
-        $assignment = $this->assignments->findOneByGuildAndWorld($guildId, $world);
+        $assignment = $this->assignments->findOneByGuildAndWorld($guildId, $world, $kind);
         if (null === $assignment) {
-            $this->em->persist(new AlertChannel($guildId, $world, $channelId, $now));
+            $this->em->persist(new AlertChannel($guildId, $world, $channelId, $now, $kind));
         } else {
             $assignment->changeChannel($channelId, $now);
         }
-        $this->record($admin, 'set_alert_channel', $server['name'], \sprintf('%s → #%s', $world, $channel['name']));
+        $this->record($admin, 'set_alert_channel', $server['name'], \sprintf('%s%s → #%s', AlertKind::Boss === $kind ? 'Nemesis, ' : '', $world, $channel['name']));
 
-        return $this->state();
+        return $this->state($kind);
     }
 
     /** Back to the channel named <prefix><world> on this server. */
     #[Route('/{guildId<\d{17,20}>}/{world}', name: 'api_admin_alert_channels_reset', methods: ['DELETE'])]
-    public function reset(#[CurrentUser] User $admin, string $guildId, string $world): JsonResponse
+    public function reset(#[CurrentUser] User $admin, string $guildId, string $world, #[MapQueryParameter] AlertKind $kind = AlertKind::Warden): JsonResponse
     {
         if ($denied = $this->notAdmin($admin)) {
             return $denied;
         }
-        $assignment = $this->assignments->findOneByGuildAndWorld($guildId, $this->worlds->canonicalize($world));
+        $assignment = $this->assignments->findOneByGuildAndWorld($guildId, $this->worlds->canonicalize($world), $kind);
         if (null === $assignment) {
             return Problem::response(404, 'This world has no chosen channel on this server.');
         }
@@ -107,15 +108,15 @@ final class AlertChannelController extends AbstractController
         } catch (ExceptionInterface) {
             $serverName = $guildId;
         }
-        $this->record($admin, 'reset_alert_channel', $serverName, \sprintf('%s → #%s%s', $assignment->getServerName(), $this->discord->prefix(), strtolower($assignment->getServerName())));
+        $this->record($admin, 'reset_alert_channel', $serverName, \sprintf('%s%s → #%s%s', AlertKind::Boss === $kind ? 'Nemesis, ' : '', $assignment->getServerName(), $this->discord->prefix($kind), strtolower($assignment->getServerName())));
 
-        return $this->state();
+        return $this->state($kind);
     }
 
-    private function state(bool $refresh = false): JsonResponse
+    private function state(AlertKind $kind, bool $refresh = false): JsonResponse
     {
-        $assignments = array_map(static fn (AlertChannel $a): array => $a->toArray(), $this->assignments->all());
-        $base = ['enabled' => $this->discord->isEnabled(), 'prefix' => $this->discord->prefix(), 'worlds' => $this->worlds->all(), 'assignments' => $assignments];
+        $assignments = array_map(static fn (AlertChannel $a): array => $a->toArray(), $this->assignments->all($kind));
+        $base = ['enabled' => $this->discord->isEnabled(), 'prefix' => $this->discord->prefix($kind), 'worlds' => $this->worlds->all(), 'assignments' => $assignments];
         if (!$this->discord->isEnabled()) {
             return $this->json($base + ['servers' => []]);
         }
@@ -143,6 +144,11 @@ final class AlertChannelController extends AbstractController
         $this->em->persist(new AdminAction($admin, null, $action, $details, $this->clock->now(), target: $serverName));
         $this->em->flush();
         $this->logger->info('Admin {admin}: {action} on {server}: {details}.', ['admin' => $admin->getDisplayName(), 'action' => $action, 'server' => $serverName, 'details' => $details]);
+    }
+
+    private function label(AlertKind $kind): string
+    {
+        return AlertKind::Boss === $kind ? 'Nemesis' : 'Warden';
     }
 
     private function notAdmin(User $user): ?JsonResponse

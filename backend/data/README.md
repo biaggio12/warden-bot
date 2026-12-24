@@ -1,5 +1,10 @@
 # Bestiary data
 
+`nemesis.json` lists the bosses of the Bosstiary's Nemesis class (TibiaWiki, Category:Nemesis Bosses, CC BY-SA)
+with their GIF and the spots they appear at (shortened by hand from each infobox's `location`). The 15 bosses fought only inside a quest (such as World Devourer, Bakragore or the Dream Courts
+bosses) are left out: nobody can join them from an alert. A migration loads it into existing databases, so a boss added to the file later needs a
+migration of its own.
+
 `bestiary.json` lists every creature in Tibia's bestiary that can spawn as an Echo Warden, with its
 bestiary class and difficulty.
 It is the source for the monster dictionary: `MonsterFixtures` loads it into an empty database and

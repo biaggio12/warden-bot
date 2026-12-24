@@ -5,7 +5,7 @@ import { endpoints } from '../api/endpoints';
 import type { HistoryEntry } from '../api/types';
 import HistoryPage from './HistoryPage';
 
-vi.mock('../api/endpoints', () => ({ endpoints: { history: vi.fn(), worlds: vi.fn(), monsters: vi.fn(), reporters: vi.fn() } }));
+vi.mock('../api/endpoints', () => ({ endpoints: { history: vi.fn(), worlds: vi.fn(), monsters: vi.fn(), reporters: vi.fn(), bossHistory: vi.fn(), bosses: vi.fn(), bossReporters: vi.fn() } }));
 const mocked = vi.mocked(endpoints);
 
 const entry = (id: string, overrides: Partial<HistoryEntry> = {}): HistoryEntry => ({
@@ -93,5 +93,31 @@ describe('HistoryPage', () => {
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByText('No reports yet.')).toBeInTheDocument();
     expect(mocked.history).toHaveBeenLastCalledWith({ serverName: undefined, monsterId: undefined, reporterId: undefined, before: undefined });
+  });
+
+  it('lists Nemesis bosses on their own', async () => {
+    const user = userEvent.setup();
+    mocked.bosses.mockResolvedValue([{ id: 24, name: 'Dracola', spots: [], image_url: null }]);
+    mocked.bossReporters.mockResolvedValue([]);
+    mocked.bossHistory.mockResolvedValue({ warden_spawns: [entry('a', {
+      monster: { id: 25, name: 'Tyrn' }, city: null, responded: 0,
+      on_site: [{ characters: ['Burk'], discord_name: 'lukasz' }, { characters: [], discord_name: null }], on_my_way: [],
+    })], next_before: null });
+    render(<HistoryPage kind="boss" />);
+
+    expect(await screen.findByText('Tyrn')).toBeInTheDocument();
+    // Who was there is folded until asked for.
+    expect(screen.getByText('Burk (lukasz)')).not.toBeVisible();
+    await user.click(screen.getByText('On site (2)'));
+    expect(screen.getByText('Burk (lukasz)')).toBeVisible();
+    expect(screen.getByText('unknown player')).toBeVisible();
+    expect(screen.queryByText(/On my way/)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Nemesis history' })).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('Start typing, e.g. Dracola…'), 'Drac');
+    await user.click(await screen.findByRole('option', { name: 'Dracola' }));
+
+    expect(mocked.bossHistory).toHaveBeenLastCalledWith({ serverName: undefined, monsterId: 24, reporterId: undefined, before: undefined });
+    expect(mocked.history).not.toHaveBeenCalled();
+    expect(mocked.monsters).not.toHaveBeenCalled();
   });
 });

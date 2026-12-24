@@ -452,7 +452,9 @@ export function goneConfirmation(spawnId: string, monsterName: string | null): B
  * Who reported the Warden: their Discord mention (shows the name, pings nobody inside an
  * embed) and their characters on that world, the names they go by in game.
  */
-export function reporterOf(spawn: WardenSpawned): string {
+export function reporterOf(
+  spawn: Pick<WardenSpawned, 'reported_by_characters' | 'reported_by_discord_user_id' | 'reported_by_name'>,
+): string {
   const characters = spawn.reported_by_characters.map((name) => escapeMarkdown(name)).join(', ');
   const who = spawn.reported_by_discord_user_id
     ? `<@${spawn.reported_by_discord_user_id}>`

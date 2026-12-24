@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -18,6 +18,9 @@ vi.mock('./api/endpoints', () => ({
     discordGuilds: vi.fn(),
     discordConfig: vi.fn(),
     createCharacter: vi.fn(),
+    bossStats: vi.fn(),
+    bosses: vi.fn(),
+    activeBosses: vi.fn(),
   },
 }));
 
@@ -117,5 +120,33 @@ describe('App tabs by role', () => {
     await screen.findByText('Your account is not linked to Discord');
     expect(screen.getByRole('link', { name: 'Bestiary' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Players' }) !== null).toBe(visible);
+  });
+
+  it('opens the Nemesis stats from the menu under Stats', async () => {
+    mocked.me.mockResolvedValue(emailUser);
+    mocked.bossStats.mockReturnValue(new Promise(() => undefined));
+    renderApp();
+
+    await userEvent.hover(await screen.findByRole('link', { name: 'Stats' }));
+    await userEvent.click(within(screen.getByRole('list', { name: 'Stats' })).getByRole('link', { name: 'Nemesis' }));
+
+    expect(await screen.findByRole('heading', { name: 'Nemesis stats' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Stats' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it.each(['#report-nemesis', '#nemesis'])('reports bosses at %s, under the Report tab', async (hash) => {
+    window.location.hash = hash;
+    mocked.me.mockResolvedValue({ ...emailUser, discord_linked: true });
+    mocked.bosses.mockResolvedValue([]);
+    mocked.activeBosses.mockResolvedValue([]);
+    renderApp();
+
+    expect(await screen.findByPlaceholderText(/Ferumbras|Dracola|boss/i)).toBeInTheDocument();
+    const tab = screen.getByRole('link', { name: 'Report' });
+    expect(tab).toHaveAttribute('aria-current', 'page');
+    await userEvent.hover(tab);
+    const menu = within(screen.getByRole('list', { name: 'Report' }));
+    expect(menu.getByRole('link', { name: 'Wardens' })).toHaveAttribute('href', '#report');
+    expect(menu.getByRole('link', { name: 'Nemesis' })).toHaveAttribute('aria-current', 'page');
   });
 });

@@ -48,6 +48,18 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
 - **Historia:** zakładka *History* pokazuje wszystkie zgłoszenia od najnowszych, z filtrem świata
   i potwora (`GET /warden-spawns/history`, stronicowane po 30).
 
+- **Bossy Nemesis:** zakładka *Report → Nemesis* i komenda `/nemesis boss [location] [info]` zgłaszają bossa z klasy
+  Nemesis (94 bossy z `backend/data/nemesis.json`, bez questowych). Zgłoszeniem jest też oznaczenie roli bossa
+  (`@Dracola`) na kanale Nemesis przez gracza z połączonym kontem: bot wysyła wtedy alert bez drugiego pingu. Każdy boss ma w tym pliku swoje miejsca (`spots`), więc lokalizacji nie
+  trzeba podawać; gdy miejsc jest kilka, strona i bot pytają o wybór. Alert idzie na osobny kanał `#nemesis-<świat>`
+  (`NEMESIS_CHANNEL_PREFIX`, albo kanał wybrany w Players → „Discord Nemesis channels”) i pinguje rolę
+  o nazwie bossa na danym serwerze (np. „Dracola”, wielkość liter bez znaczenia); wzmianka zostaje w alercie. Gdy serwer jej nie ma, pingowane
+  są role z `DISCORD_NEMESIS_ROLE_IDS` (ID po przecinku; puste = bez pingu). Pod alertem są przyciski `[OMW]`, `[On site]` i `[Dead]`.
+  Śmierć bossa może zgłosić każdy gracz z połączonym kontem, a gracze z listy OMW dostają wtedy ping. Zgłoszenie
+  jest aktywne 30 minut. Nie daje punktów i nie liczy się do podsumowań ani pojedynków. Historia i statystyki bossów
+  są osobno (historia pokazuje też, kto kliknął `[On site]` i `[OMW]`): po najechaniu na *History* lub *Stats* (tak jak na *Report*) rozwija się wybór „Wardens / Nemesis”. Tak samo rozdzielony jest
+  panel *Reports* gracza w zakładce *Players*.
+
 Interfejs użytkownika (aplikacja webowa, wiadomości i komendy bota, komunikaty błędów API) jest po angielsku.
 
 ## Uruchomienie
@@ -209,6 +221,10 @@ z listą `violations[]` (`property_path`, `title`).
 | GET | `/warden-spawns?server_name=` | gracz | aktywne zgłoszenia |
 | GET | `/stats?period=7d\|30d\|all` | gracz | statystyki zgłoszeń, ranking zgłaszających i dane zalogowanego gracza |
 | POST | `/warden-spawns` | gracz | zgłoszenie, `ttl_minutes` 1–10 (domyślnie 8; Warden znika sam po 10 minutach) |
+| GET | `/boss-spawns/history`, `/boss-spawns/reporters`, `/boss-spawns/stats?period=…` | gracz | historia, zgłaszający i statystyki bossów |
+| GET | `/bosses` | – | słownik bossów Nemesis |
+| GET / POST | `/boss-spawns` | gracz | aktywne zgłoszenia bossów (`?server_name=`) / zgłoszenie |
+| POST | `/boss-spawns/{id}/kill` | gracz | boss nie żyje: zamyka zgłoszenie dla wszystkich |
 | GET | `/internal/warden-spawns/{id}/recipients` | bot | odbiorcy DM |
 | POST | `/internal/discord-links` | bot | `{code, discord_user_id}` |
 
