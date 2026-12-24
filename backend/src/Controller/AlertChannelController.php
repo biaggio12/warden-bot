@@ -26,7 +26,8 @@ use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 /**
  * Admins pick, per Discord server and world, the channel that gets the alerts. The bot
  * reads the choice by channel id (InternalController); a world without one keeps using
- * the channel named <prefix><world>. `?kind=boss` manages the Nemesis channels instead.
+ * the channel named <prefix><world>. `?kind=boss` manages the Nemesis channels instead,
+ * `?kind=loot` those for the loot screenshots.
  */
 #[Route('/api/v1/admin/alert-channels')]
 final class AlertChannelController extends AbstractController
@@ -86,7 +87,7 @@ final class AlertChannelController extends AbstractController
         } else {
             $assignment->changeChannel($channelId, $now);
         }
-        $this->record($admin, 'set_alert_channel', $server['name'], \sprintf('%s%s → #%s', AlertKind::Boss === $kind ? 'Nemesis, ' : '', $world, $channel['name']));
+        $this->record($admin, 'set_alert_channel', $server['name'], \sprintf('%s%s → #%s', $this->detailPrefix($kind), $world, $channel['name']));
 
         return $this->state($kind);
     }
@@ -108,7 +109,7 @@ final class AlertChannelController extends AbstractController
         } catch (ExceptionInterface) {
             $serverName = $guildId;
         }
-        $this->record($admin, 'reset_alert_channel', $serverName, \sprintf('%s%s → #%s%s', AlertKind::Boss === $kind ? 'Nemesis, ' : '', $assignment->getServerName(), $this->discord->prefix($kind), strtolower($assignment->getServerName())));
+        $this->record($admin, 'reset_alert_channel', $serverName, \sprintf('%s%s → #%s%s', $this->detailPrefix($kind), $assignment->getServerName(), $this->discord->prefix($kind), strtolower($assignment->getServerName())));
 
         return $this->state($kind);
     }
@@ -148,7 +149,16 @@ final class AlertChannelController extends AbstractController
 
     private function label(AlertKind $kind): string
     {
-        return AlertKind::Boss === $kind ? 'Nemesis' : 'Warden';
+        return match ($kind) {
+            AlertKind::Warden => 'Warden',
+            AlertKind::Boss => 'Nemesis',
+            AlertKind::Loot => 'loot',
+        };
+    }
+
+    private function detailPrefix(AlertKind $kind): string
+    {
+        return AlertKind::Warden === $kind ? '' : ucfirst($this->label($kind)).', ';
     }
 
     private function notAdmin(User $user): ?JsonResponse

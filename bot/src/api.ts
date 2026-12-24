@@ -6,6 +6,7 @@
 import type { ChannelAssignment } from './alertChannels.js';
 import type { DailySummaryData } from './dailySummary.js';
 import type { Duel, DuelList, PointsPeriod, PointsSummary } from './duels.js';
+import type { LootReport } from './lootMessages.js';
 import type { Presence } from './messages.js';
 
 export interface CharacterRef {
@@ -120,6 +121,56 @@ export class ApiClient {
   /** The same for the Nemesis bosses' channels. */
   async getBossChannels(): Promise<ChannelAssignment[]> {
     return (await this.request<{ boss_channels?: ChannelAssignment[] }>('GET', '/internal/alert-channels')).boss_channels ?? [];
+  }
+
+  /** The same for the channels that get the loot screenshots. */
+  async getLootChannels(): Promise<ChannelAssignment[]> {
+    return (await this.request<{ loot_channels?: ChannelAssignment[] }>('GET', '/internal/alert-channels')).loot_channels ?? [];
+  }
+
+  /** The player's latest boss reports, with the loot they asked for or still can ask for. */
+  async getLootReports(discordUserId: string): Promise<LootReport[]> {
+    return (await this.request<{ reports: LootReport[] }>('GET', `/internal/boss-loot?${new URLSearchParams({ discord_user_id: discordUserId })}`)).reports;
+  }
+
+  async getLoot(spawnId: string): Promise<LootReport> {
+    return this.request('GET', this.lootPath(spawnId));
+  }
+
+  /** The reporter asks for loot screenshots; `notify` are the players to message. */
+  async askForLoot(spawnId: string, reporterId: string, guildId: string): Promise<LootReport & { notify: string[] }> {
+    return this.request('POST', this.lootPath(spawnId, 'ask'), { discord_user_id: reporterId, guild_id: guildId });
+  }
+
+  /** `add`: Discord user id => name. Only players new to the list are in `notify`. */
+  async changeLootPlayers(spawnId: string, reporterId: string, change: { add?: Record<string, string>; remove?: string[] }): Promise<LootReport & { notify: string[] }> {
+    return this.request('POST', this.lootPath(spawnId, 'players'), { discord_user_id: reporterId, ...change });
+  }
+
+  async remindAboutLoot(spawnId: string, reporterId: string): Promise<LootReport & { notify: string[] }> {
+    return this.request('POST', this.lootPath(spawnId, 'remind'), { discord_user_id: reporterId });
+  }
+
+  async markLootUnreachable(spawnId: string, players: string[]): Promise<LootReport> {
+    return this.request('POST', this.lootPath(spawnId, 'unreachable'), { players });
+  }
+
+  /** Records posted screenshots; `previous` is the player's earlier message, now replaced. */
+  async saveLootScreenshot(
+    spawnId: string,
+    player: { id: string; name: string },
+    message: { channelId: string; id: string },
+  ): Promise<{ previous: { channel_id: string; message_id: string } | null }> {
+    return this.request('POST', this.lootPath(spawnId, 'screenshots'), {
+      discord_user_id: player.id,
+      name: player.name,
+      channel_id: message.channelId,
+      message_id: message.id,
+    });
+  }
+
+  private lootPath(spawnId: string, action?: string): string {
+    return `/internal/boss-loot/${encodeURIComponent(spawnId)}${action ? `/${action}` : ''}`;
   }
 
   async getBosses(): Promise<Boss[]> {

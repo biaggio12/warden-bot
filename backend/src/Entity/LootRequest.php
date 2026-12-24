@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Entity;
+
+use App\Enum\LootStatus;
+use App\Repository\LootRequestRepository;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Mapping as ORM;
+
+/**
+ * The reporter of a boss asked the players who were there for screenshots of their loot.
+ * At most one per report. The pictures live on Discord, in the loot channel; here is only
+ * who still owes one, so the players need no account.
+ *
+ * @phpstan-type Player array{name: ?string, status: string, dm_failed: bool, reminded: bool, channel_id: ?string, message_id: ?string}
+ */
+#[ORM\Entity(repositoryClass: LootRequestRepository::class)]
+#[ORM\Table(name: 'loot_requests')]
+class LootRequest
+{
+    /** How long after the report it may be made, and how long it then takes screenshots. */
+    public const HOURS = 48;
+    /** Each gets a private message, so there is a limit. */
+    public const MAX_PLAYERS = 50;
+
+    #[ORM\Id]
+    #[ORM\OneToOne]
+    #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
+    private BossSpawn $spawn;
+
+    /** The Discord server whose loot channel gets the screenshots. */
+    #[ORM\Column(length: 20)]
+    private string $guildId;
+
+    #[ORM\Column]
+    private \DateTimeImmutable $askedAt;
+
+    #[ORM\Column]
+    private \DateTimeImmutable $expiresAt;
+
+    /** @var array<int|string, Player> by Discord user id */
+    #[ORM\Column(type: Types::JSON)]
+    private array $players = [];
+
+    public function __construct(BossSpawn $spawn, string $guildId, \DateTimeImmutable $now)
+    {
+        $this->spawn = $spawn;
+        $this->guildId = $guildId;
+        $this->askedAt = $now->setMicrosecond(0);
+        $this->expiresAt = $this->askedAt->modify(\sprintf('+%d hours', self::HOURS));
+    }
+
+    public function getSpawn(): BossSpawn
+    {
+        return $this->spawn;
+    }
+
+    public function getGuildId(): string
+    {
+        return $this->guildId;
+    }
+
+    public function getAskedAt(): \DateTimeImmutable
+    {
+        return $this->askedAt;
+    }
+
+    public function getExpiresAt(): \DateTimeImmutable
+    {
+        return $this->expiresAt;
+    }
+
+    public function isOpen(\DateTimeImmutable $now): bool
+    {
+        return $this->expiresAt > $now;
+    }
+
+    /** @return array<int|string, Player> those on the list, without the removed ones */
+    public function getPlayers(): array
+    {
+        return array_filter($this->players, static fn (array $p): bool => LootStatus::Removed->value !== $p['status']);
+    }
+
+    public function hasRoomFor(string $discordUserId): bool
+    {
+        return isset($this->players[$discordUserId]) || \count($this->players) < self::MAX_PLAYERS;
+    }
+
+    /** @return bool whether they are new here, so have to be asked */
+    public function add(string $discordUserId, ?string $name): bool
+    {
+        $known = $this->players[$discordUserId] ?? null;
+        if (null === $known) {
+            $this->players[$discordUserId] = ['name' => $name, 'status' => LootStatus::Waiting->value, 'dm_failed' => false, 'reminded' => false, 'channel_id' => null, 'message_id' => null];
+
+            return true;
+        }
+        if (LootStatus::Removed->value === $known['status']) {
+            $this->players[$discordUserId]['status'] = LootStatus::Waiting->value;
+        }
+
+        return false;
+    }
+
+    /** Whoever already sent a screenshot stays. */
+    public function remove(string $discordUserId): void
+    {
+        if (LootStatus::Waiting->value === ($this->players[$discordUserId]['status'] ?? null)) {
+            $this->players[$discordUserId]['status'] = LootStatus::Removed->value;
+        }
+    }
+
+    /** @param list<string> $discordUserIds whom the bot could not message */
+    public function markUnreachable(array $discordUserIds): void
+    {
+        foreach ($discordUserIds as $id) {
+            if (isset($this->players[$id])) {
+                $this->players[$id]['dm_failed'] = true;
+            }
+        }
+    }
+
+    /**
+     * Each player is reminded once.
+     *
+     * @return list<string> whom to remind now
+     */
+    public function remind(): array
+    {
+        $ids = [];
+        foreach ($this->players as $id => $player) {
+            if (LootStatus::Waiting->value === $player['status'] && !$player['reminded']) {
+                $this->players[$id]['reminded'] = true;
+                $ids[] = (string) $id;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Also for a player nobody listed: whoever sends one was there.
+     *
+     * @return array{channel_id: string, message_id: string}|null the earlier screenshot this one replaces
+     */
+    public function submit(string $discordUserId, ?string $name, string $channelId, string $messageId): ?array
+    {
+        $this->add($discordUserId, $name);
+        $before = $this->players[$discordUserId];
+        $this->players[$discordUserId] = ['name' => $name ?? $before['name'], 'status' => LootStatus::Sent->value, 'channel_id' => $channelId, 'message_id' => $messageId] + $before;
+
+        return null === $before['channel_id'] || null === $before['message_id'] ? null : ['channel_id' => $before['channel_id'], 'message_id' => $before['message_id']];
+    }
+}

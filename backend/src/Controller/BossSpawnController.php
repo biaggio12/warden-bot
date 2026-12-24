@@ -13,6 +13,8 @@ use App\Message\BossKilledEvent;
 use App\Message\BossSpawnedEvent;
 use App\Repository\BossRepository;
 use App\Repository\BossSpawnRepository;
+use App\Repository\LootRequestRepository;
+use App\Security\AdminPolicy;
 use App\Service\BossStats;
 use App\Service\DiscordGuildDirectory;
 use App\Service\ReporterInfo;
@@ -55,10 +57,16 @@ final class BossSpawnController extends AbstractController
         return $this->json(['boss_spawns' => array_map($this->view(...), $this->spawns->findActive($serverName, $this->clock->now()))]);
     }
 
-    /** Past reports for the Nemesis side of the History tab, newest first; `before` pages on. */
+    /**
+     * Past reports for the Nemesis side of the History tab, newest first; `before` pages on.
+     * Where loot screenshots were asked for, the reporter and admins also get `loot`.
+     */
     #[Route('/history', name: 'api_boss_spawns_history', methods: ['GET'])]
     public function history(
+        #[CurrentUser] User $user,
         SpawnHistory $history,
+        LootRequestRepository $loot,
+        AdminPolicy $admins,
         #[MapQueryParameter('server_name')] ?string $serverName = null,
         #[MapQueryParameter('boss_id')] ?int $bossId = null,
         #[MapQueryParameter] ?string $before = null,
@@ -74,7 +82,16 @@ final class BossSpawnController extends AbstractController
             return $window;
         }
 
-        return $this->json($history->page('' === $serverName ? null : $serverName, $bossId, $before, $reporterId, $window, kind: AlertKind::Boss));
+        $page = $history->page('' === $serverName ? null : $serverName, $bossId, $before, $reporterId, $window, kind: AlertKind::Boss);
+        $now = $this->clock->now();
+        $requests = $loot->findOfReports(array_column($page['boss_spawns'], 'id'), $admins->isAdmin($user) ? null : $user);
+        foreach ($page['boss_spawns'] as $i => $entry) {
+            if (isset($requests[$entry['id']])) {
+                $page['boss_spawns'][$i]['loot'] = Json::loot($requests[$entry['id']], $now) + ['is_yours' => $requests[$entry['id']]->getSpawn()->getReportedBy() === $user];
+            }
+        }
+
+        return $this->json($page);
     }
 
     /** Everyone who has reported a boss, for the History tab's player filter. */

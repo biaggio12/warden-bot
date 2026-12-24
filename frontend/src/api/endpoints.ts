@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AlertKind, AuthResponse, Boss, BossSpawn, BossStats, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
+import type { AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AlertKind, AuthResponse, Boss, BossSpawn, BossStats, ChannelKind, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
 
 interface HistoryFilter {
   serverName?: string;
@@ -79,9 +79,9 @@ export const endpoints = {
     },
     duelDetails: (id: string) => api<{ duel: AdminDuel; reports: DuelReport[] }>('GET', `/admin/duels/${id}`),
     /** Admins only. `refresh` reads the channels from Discord again. */
-    alertChannels: (refresh = false, kind: AlertKind = 'warden') =>
+    alertChannels: (refresh = false, kind: ChannelKind = 'warden') =>
       api<AlertChannelSettings>('GET', `/admin/alert-channels?kind=${kind}${refresh ? '&refresh=1' : ''}`),
-    setAlertChannel: (guildId: string, serverName: string, channelId: string, kind: AlertKind = 'warden') =>
+    setAlertChannel: (guildId: string, serverName: string, channelId: string, kind: ChannelKind = 'warden') =>
       api<AlertChannelSettings>('PUT', `/admin/alert-channels?kind=${kind}`, { guild_id: guildId, server_name: serverName, channel_id: channelId }),
     /** Admins only: the bot posts "down for a moment" in every alert channel. */
     botMaintenance: (minutes: number | null, message: string | null) =>
@@ -89,7 +89,7 @@ export const endpoints = {
     /** Admins only: the bot posts "back" in every alert channel. */
     botBackOnline: (message: string | null) => api<unknown>('POST', '/admin/bot-back-online', { message }),
     /** Back to the channel named <prefix><world>. */
-    resetAlertChannel: (guildId: string, serverName: string, kind: AlertKind = 'warden') =>
+    resetAlertChannel: (guildId: string, serverName: string, kind: ChannelKind = 'warden') =>
       api<AlertChannelSettings>('DELETE', `/admin/alert-channels/${guildId}/${encodeURIComponent(serverName)}?kind=${kind}`),
   },
   changePassword: (currentPassword: string, newPassword: string) =>

@@ -1,0 +1,222 @@
+import {
+  ChannelType,
+  MessageFlags,
+  PermissionFlagsBits,
+  type Attachment,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type Client,
+  type MessageComponentInteraction,
+  type ModalSubmitInteraction,
+  type TextChannel,
+} from 'discord.js';
+import type { AlertChannels } from './alertChannels.js';
+import { ApiError, type ApiClient } from './api.js';
+import {
+  UPLOAD_FIELD,
+  addScreenshotRow,
+  lootChannelHeadline,
+  lootPanel,
+  lootReportMenu,
+  lootRequestMessage,
+  screenshotCaption,
+  screenshotForm,
+  type LootId,
+  type LootReport,
+} from './lootMessages.js';
+import { chunkMentions, mentionChunks, reporterIdOfAlert } from './messages.js';
+import { ignoreUnknownMessage } from './notifier.js';
+import { UserError } from './reportCommand.js';
+
+/** What Discord lets a bot upload to a server without boosts. */
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Loot screenshots of the bosses: the reporter asks, everyone who was on site gets a private
+ * message, and the bot posts their pictures in the loot channel. The backend keeps who
+ * still owes one; the pictures stay on Discord. Admins may remind the players for the reporter.
+ */
+export class LootDesk {
+  constructor(
+    private readonly client: Client,
+    private readonly api: ApiClient,
+    private readonly channels: AlertChannels,
+  ) {}
+
+  /** /loot */
+  async execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const reports = await this.api.getLootReports(interaction.user.id);
+    if (reports.length === 0) {
+      await interaction.editReply('You have not reported a Nemesis boss in the last 48 hours.');
+      return;
+    }
+    await interaction.editReply(reports.length === 1 ? lootPanel(reports[0]!, interaction.user.id) : lootReportMenu(reports, interaction.user.id));
+  }
+
+  async handle(interaction: MessageComponentInteraction | ModalSubmitInteraction, { action, spawnId }: LootId): Promise<void> {
+    if (interaction.isModalSubmit()) {
+      if (action === 'submit') await this.submit(interaction, spawnId);
+      return;
+    }
+    if (interaction.isButton()) {
+      if (action === 'ask') {
+        await this.ask(interaction, spawnId);
+      } else if (action === 'add') {
+        // A form has to be the first answer, so whether it is still open is checked when it comes back.
+        await interaction.showModal(screenshotForm(spawnId));
+      } else if (action === 'remind') {
+        await interaction.deferUpdate();
+        const channel = await this.channelOf(await this.api.getLoot(spawnId));
+        const report = await this.api.remindAboutLoot(spawnId, interaction.user.id);
+        await interaction.editReply(lootPanel(await this.message(report, report.notify, channel, true), interaction.user.id));
+      }
+      return;
+    }
+    if (interaction.isStringSelectMenu() && action === 'open') {
+      await interaction.deferUpdate();
+      await interaction.editReply(lootPanel(await this.api.getLoot(interaction.values[0]!), interaction.user.id));
+    } else if (interaction.isStringSelectMenu() && action === 'removePlayers') {
+      await interaction.deferUpdate();
+      await interaction.editReply(lootPanel(await this.api.changeLootPlayers(spawnId, interaction.user.id, { remove: interaction.values }), interaction.user.id));
+    } else if (interaction.isUserSelectMenu() && action === 'addPlayers') {
+      await interaction.deferUpdate();
+      const channel = await this.channelOf(await this.api.getLoot(spawnId));
+      const players = [...interaction.users.values()].filter((user) => !user.bot);
+      if (players.length === 0) return;
+      const report = await this.api.changeLootPlayers(spawnId, interaction.user.id, { add: Object.fromEntries(players.map((user) => [user.id, user.displayName])) });
+      await interaction.editReply(lootPanel(await this.message(report, report.notify, channel, false), interaction.user.id));
+    }
+  }
+
+  /** [Ask for loot], under the dead boss's alert or in the reporter's private panel. */
+  private async ask(interaction: ButtonInteraction, spawnId: string): Promise<void> {
+    const onAlert = !interaction.message.flags.has(MessageFlags.Ephemeral);
+    if (onAlert) {
+      const reporter = reporterIdOfAlert(interaction.message);
+      if (reporter !== undefined && reporter !== interaction.user.id) {
+        await interaction.reply({ content: '⚠️ Only the player who reported this boss can ask for the loot.', flags: MessageFlags.Ephemeral });
+        return;
+      }
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    } else {
+      await interaction.deferUpdate();
+    }
+
+    const before = await this.api.getLoot(spawnId);
+    // Checked before anyone is asked for something there is no place for.
+    const channel = await this.channelOf(before, interaction.guildId);
+    let report: LootReport;
+    try {
+      const asked = await this.api.askForLoot(spawnId, interaction.user.id, channel.guild.id);
+      report = await this.message(asked, asked.notify, channel, false, true);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.problem?.code === 'already_asked')) throw error;
+      report = await this.api.getLoot(spawnId);
+    }
+    await interaction.editReply(lootPanel(report, interaction.user.id));
+    if (onAlert) {
+      await ignoreUnknownMessage(interaction.message.edit({ components: [addScreenshotRow(spawnId)] }), 'offer the loot form on');
+    }
+  }
+
+  /**
+   * Messages the players in private, one after another. Those who cannot be reached are
+   * pinged in the loot channel instead; `announce` posts there even when all could be.
+   */
+  private async message(report: LootReport, players: string[], channel: TextChannel, reminder: boolean, announce = false): Promise<LootReport> {
+    const unreachable: string[] = [];
+    for (const player of players) {
+      try {
+        await this.client.users.send(player, lootRequestMessage(report, channel, reminder));
+      } catch (error) {
+        console.info(`[loot] Could not message ${player}:`, (error as Error).message);
+        unreachable.push(player);
+      }
+    }
+    console.info(`[loot] ${report.boss} @ ${report.server_name}: ${reminder ? 'reminded' : 'asked'} ${players.length - unreachable.length} of ${players.length} player(s)`);
+
+    if (announce || unreachable.length > 0) {
+      const chunks = mentionChunks(lootChannelHeadline(report), unreachable);
+      try {
+        for (const [i, content] of chunks.entries()) {
+          await channel.send({
+            content,
+            allowedMentions: { parse: [], users: chunkMentions(content, unreachable).users },
+            components: i === chunks.length - 1 ? [addScreenshotRow(report.spawn_id)] : [],
+          });
+        }
+      } catch (error) {
+        console.warn(`[loot] Could not post in #${channel.name}:`, (error as Error).message);
+      }
+    }
+    return unreachable.length > 0 ? this.api.markLootUnreachable(report.spawn_id, unreachable) : report;
+  }
+
+  /** The form came back: posts the pictures, then ticks the player off. */
+  private async submit(interaction: ModalSubmitInteraction, spawnId: string): Promise<void> {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const files = [...interaction.fields.getUploadedFiles(UPLOAD_FIELD, true).values()];
+    checkFiles(files);
+    const report = await this.api.getLoot(spawnId);
+    if (!report.loot?.open) {
+      throw new UserError('The time for these screenshots is over.');
+    }
+    const channel = await this.channelOf(report);
+    const player = { id: interaction.user.id, name: interaction.user.displayName };
+    // Uploaded again: the links to files from a form stop working after a while.
+    const posted = await channel.send({
+      content: screenshotCaption(report, player),
+      files: files.map((file) => ({ attachment: file.url, name: file.name })),
+      allowedMentions: { parse: [] },
+    });
+    let previous: { channel_id: string; message_id: string } | null;
+    try {
+      ({ previous } = await this.api.saveLootScreenshot(spawnId, player, { channelId: channel.id, id: posted.id }));
+    } catch (error) {
+      await ignoreUnknownMessage(posted.delete(), 'take back');
+      throw error;
+    }
+    if (previous) await this.deleteMessage(previous);
+    await interaction.editReply(`✅ Thanks! Your loot is here: ${posted.url}`);
+  }
+
+  private async deleteMessage({ channel_id, message_id }: { channel_id: string; message_id: string }): Promise<void> {
+    const channel = this.client.channels.cache.get(channel_id);
+    if (channel?.isTextBased() && 'messages' in channel) {
+      await ignoreUnknownMessage(channel.messages.delete(message_id), 'replace');
+    }
+  }
+
+  /** The loot channel of the report's world on the server it was asked on, usable by the bot. */
+  private async channelOf(report: LootReport, askedOn: string | null = null): Promise<TextChannel> {
+    const guildId = report.loot?.guild_id ?? askedOn;
+    const guild = guildId ? this.client.guilds.cache.get(guildId) : undefined;
+    if (!guild) {
+      throw new UserError(guildId ? 'The bot is no longer on that Discord server.' : 'Use /loot on a Discord server.');
+    }
+    const text = [...guild.channels.cache.values()].filter((c): c is TextChannel => c.type === ChannelType.GuildText);
+    const [channel] = await this.channels.select(text, report.server_name);
+    if (!channel) {
+      throw new UserError(
+        `This server has no loot channel for ${report.server_name}. An admin can choose one on the website (Players tab) or create #${this.channels.prefix}${report.server_name.toLowerCase()}.`,
+      );
+    }
+    const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles];
+    if (!channel.permissionsFor(this.client.user!)?.has(needed)) {
+      throw new UserError(`The bot may not post pictures in <#${channel.id}>. It needs View Channel, Send Messages and Attach Files there.`);
+    }
+    return channel;
+  }
+}
+
+function checkFiles(files: Pick<Attachment, 'contentType' | 'size' | 'name'>[]): void {
+  for (const file of files) {
+    if (!file.contentType?.startsWith('image/')) {
+      throw new UserError(`${file.name} is not a picture.`);
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      throw new UserError(`${file.name} is too big, 10 MB at most.`);
+    }
+  }
+}

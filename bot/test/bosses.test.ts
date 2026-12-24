@@ -170,7 +170,7 @@ describe('BossNotifier', () => {
     await notifier.onKilled(killed);
 
     expect(alert.embeds[0].title).toBe('💀 Ferumbras');
-    expect(alert.components).toEqual([]);
+    expect(alert.components.flatMap((row: any) => row.components.map((c: any) => c.customId))).toEqual([`lask|${ID}`]);
     expect(alert.reply).toHaveBeenCalledTimes(1);
     expect(alert.reply.mock.calls[0][0].allowedMentions).toEqual({ parse: [], users: ['42'], repliedUser: false });
     expect(alert.delete).not.toHaveBeenCalled();

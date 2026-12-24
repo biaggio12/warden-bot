@@ -42,6 +42,21 @@ class BossSpawnRepository extends ServiceEntityRepository
         return $qb->getQuery()->getResult();
     }
 
+    /** @return list<BossSpawn> the player's reports since `$since`, newest first */
+    public function findRecentOf(User $reporter, \DateTimeImmutable $since): array
+    {
+        return $this->createQueryBuilder('s')
+            ->addSelect('b')
+            ->join('s.boss', 'b')
+            ->where('s.reportedBy = :reporter')
+            ->andWhere('s.createdAt > :since')
+            ->setParameter('reporter', $reporter)
+            ->setParameter('since', $since)
+            ->orderBy('s.createdAt', 'DESC')
+            ->getQuery()
+            ->getResult();
+    }
+
     /**
      * When the player's boss reports since `$since` were made, oldest first (for the report limit).
      *

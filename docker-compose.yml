@@ -31,6 +31,7 @@ x-php: &php
     DISCORD_TOKEN: ${DISCORD_TOKEN:-}
     CHANNEL_PREFIX: ${CHANNEL_PREFIX-wardens-}
     NEMESIS_CHANNEL_PREFIX: ${NEMESIS_CHANNEL_PREFIX:-nemesis-}
+    LOOT_CHANNEL_PREFIX: ${LOOT_CHANNEL_PREFIX:-loot-}
     # Sentry: errors + LoggerInterface logs (empty DSN = disabled)
     SENTRY_DSN: ${SENTRY_DSN:-}
     SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-dev}
@@ -134,6 +135,7 @@ services:
       # Nemesis boss alerts: their channels (<prefix><world>). Each pings the role named after
       # the boss; these role ids are pinged on servers without such a role
       NEMESIS_CHANNEL_PREFIX: ${NEMESIS_CHANNEL_PREFIX:-nemesis-}
+      LOOT_CHANNEL_PREFIX: ${LOOT_CHANNEL_PREFIX:-loot-}
       DISCORD_NEMESIS_ROLE_IDS: ${DISCORD_NEMESIS_ROLE_IDS:-}
       # Daily summary of the last 24 hours in each world's alert channel ("HH:MM" or off),
       # plus the last 7 days on Mondays and the previous month on the 1st

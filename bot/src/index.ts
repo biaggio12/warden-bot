@@ -14,6 +14,7 @@ import { DailySummary, summaryWindows } from './dailySummary.js';
 import { DuelAnnouncer } from './duels.js';
 import { startHealthServer } from './health.js';
 import { InteractionHandler, commands } from './interactions.js';
+import { LootDesk } from './loot.js';
 import { MaintenanceCommand, buildBackOnlineMessage, buildMaintenanceMessage, noticeFromEvent } from './maintenance.js';
 import { MonsterCatalog } from './monsterCatalog.js';
 import { Notifier } from './notifier.js';
@@ -81,7 +82,8 @@ async function main(): Promise<void> {
     const maintenance = new MaintenanceCommand(config.adminDiscordIds, (message) => notifier.broadcast(message, 'maintenance'));
     const bossCommand = new BossCommand(api, catalog, bossChannels, bossPresence);
     const bossMentions = new BossMentions(api, catalog, bossCommand.bosses, bossChannels, config.frontendUrl);
-    const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance, bossCommand);
+    const loot = new LootDesk(client, api, new AlertChannels(() => api.getLootChannels(), config.lootChannelPrefix));
+    const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance, bossCommand, loot);
     if (config.adminDiscordIds.length === 0) {
       console.warn('[maintenance] ADMIN_DISCORD_IDS is empty: nobody can use /maintenance');
     }

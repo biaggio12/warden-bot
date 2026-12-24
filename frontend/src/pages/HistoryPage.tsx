@@ -50,6 +50,55 @@ function Players({ entry }: { entry: HistoryEntry }) {
   );
 }
 
+/** The loot screenshots asked for (the reporter and admins see it): who still owes one, then who sent theirs. */
+function Loot({ loot }: { loot: NonNullable<HistoryEntry['loot']> }) {
+  const of = (status: (typeof loot.players)[number]['status']) => loot.players.filter((p) => p.status === status);
+  const [missing, sent] = [of('WAITING'), of('SENT')];
+  const name = (p: (typeof loot.players)[number]) => p.name ?? 'unknown player';
+  return (
+    <details className="group mt-1">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-semibold text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+        Loot screenshots ({sent.length}/{loot.players.length}){!loot.open && ' · closed'}
+        <ChevronIcon className="h-4 w-4 transition-transform duration-(--dur-micro) group-open:rotate-180" />
+      </summary>
+      <div className="flex flex-wrap gap-x-8 gap-y-2 pb-1">
+        {missing.length > 0 && (
+          <div>
+            <p className="text-muted">Missing</p>
+            <ul aria-label="Missing screenshots">
+              {missing.map((p) => (
+                <li key={p.discord_user_id}>
+                  {name(p)}
+                  {p.dm_failed && <span className="text-muted"> (DMs closed)</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {sent.length > 0 && (
+          <div>
+            <p className="text-muted">Sent</p>
+            <ul aria-label="Sent screenshots">
+              {sent.map((p) => (
+                <li key={p.discord_user_id}>
+                  {p.message_url ? (
+                    <a className="underline" href={p.message_url} target="_blank" rel="noreferrer">
+                      {name(p)}
+                    </a>
+                  ) : (
+                    name(p)
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {loot.open && <p className="w-full text-muted">Use /loot on Discord to remind players{loot.is_yours && ' or change the list'}.</p>}
+      </div>
+    </details>
+  );
+}
+
 /** Every past report of Wardens or of Nemesis bosses, newest first, by world, monster, reporter and dates. */
 export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
   const isBoss = kind === 'boss';
@@ -188,6 +237,7 @@ export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
                   {entry.responded > 0 && ` · ${entry.responded} ${entry.responded === 1 ? 'player' : 'players'} went`}
                 </span>
                 <Players entry={entry} />
+                {entry.loot && <Loot loot={entry.loot} />}
               </div>
               <span className={`shrink-0 border-2 px-1.5 text-xs ${STATUS[entry.status].className}`}>{STATUS[entry.status].label}</span>
             </li>

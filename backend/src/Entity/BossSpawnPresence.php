@@ -67,6 +67,12 @@ class BossSpawnPresence
         return $this->onMyWay;
     }
 
+    /** @return array<int|string, string> Discord user id => name */
+    public function getNames(): array
+    {
+        return $this->names;
+    }
+
     /** @return list<string> */
     public function getOnSite(): array
     {

@@ -120,4 +120,34 @@ describe('HistoryPage', () => {
     expect(mocked.history).not.toHaveBeenCalled();
     expect(mocked.monsters).not.toHaveBeenCalled();
   });
+
+  it('shows the reporter whose loot screenshots are missing', async () => {
+    mocked.bosses.mockResolvedValue([]);
+    mocked.bossReporters.mockResolvedValue([]);
+    const player = { status: 'WAITING' as const, dm_failed: false, message_url: null };
+    mocked.bossHistory.mockResolvedValue({
+      warden_spawns: [
+        entry('a', {
+          loot: {
+            is_yours: false,
+            open: true,
+            expires_at: '2026-11-05T09:00:00Z',
+            players: [
+              { ...player, discord_user_id: '1', name: 'Anna', dm_failed: true },
+              { ...player, discord_user_id: '2', name: 'Bob', status: 'SENT', message_url: 'https://discord.com/channels/1/2/3' },
+              { ...player, discord_user_id: '3', name: null },
+            ],
+          },
+        }),
+        entry('b'),
+      ],
+      next_before: null,
+    });
+    render(<HistoryPage kind="boss" />);
+
+    expect(await screen.findByText(/Loot screenshots \(1\/3\)/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Missing screenshots', hidden: true })).toHaveTextContent('Anna (DMs closed)unknown player');
+    expect(screen.getByText('Use /loot on Discord to remind players.')).toBeInTheDocument(); // an admin cannot change another player's list
+    expect(screen.getByText('Bob').closest('a')).toHaveAttribute('href', 'https://discord.com/channels/1/2/3');
+  });
 });

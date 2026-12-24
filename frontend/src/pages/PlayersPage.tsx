@@ -146,6 +146,12 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
       )}
 
       {isAdmin && (
+        <CollapsibleSection id="loot-channels" title="Discord loot channels">
+          <AlertChannelsSection kind="loot" onChange={history.reload} />
+        </CollapsibleSection>
+      )}
+
+      {isAdmin && (
         <CollapsibleSection id="bot-maintenance" title="Bot maintenance notice">
           <BotMaintenanceSection onPosted={history.reload} />
         </CollapsibleSection>

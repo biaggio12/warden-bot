@@ -40,8 +40,8 @@ final class InternalController extends AbstractController
     {
         $of = static fn (AlertKind $kind): array => array_map(static fn (AlertChannel $a): array => $a->toArray(), $assignments->all($kind));
 
-        // Two lists: a bot from before the bosses keeps reading only the Wardens' channels.
-        return $this->json(['alert_channels' => $of(AlertKind::Warden), 'boss_channels' => $of(AlertKind::Boss)]);
+        // Separate lists: a bot from before the bosses keeps reading only the Wardens' channels.
+        return $this->json(['alert_channels' => $of(AlertKind::Warden), 'boss_channels' => $of(AlertKind::Boss), 'loot_channels' => $of(AlertKind::Loot)]);
     }
 
     /**

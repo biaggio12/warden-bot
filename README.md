@@ -60,6 +60,14 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   jest aktywne 30 minut. Nie daje punktów i nie liczy się do podsumowań ani pojedynków. Historia i statystyki bossów
   są osobno (historia pokazuje też, kto kliknął `[On site]` i `[OMW]`): po najechaniu na *History* lub *Stats* (tak jak na *Report*) rozwija się wybór „Wardens / Nemesis”. Tak samo rozdzielony jest
   panel *Reports* gracza w zakładce *Players*.
+- **Screeny z loota:** gdy boss padnie, pod alertem pojawia się `[Ask for loot]` (tylko dla zgłaszającego; to samo robi
+  `/loot`, także gdy alert już zniknął, do 48 godzin od zgłoszenia). Bot wysyła DM każdemu z listy `[On site]` z przyciskiem
+  `[Add screenshot]`, a dodane obrazki (do 5, po 10 MB) wrzuca na `#loot-<świat>` (`LOOT_CHANNEL_PREFIX`,
+  albo kanał wybrany w Players → „Discord loot channels”). Kto ma zablokowane DM, dostaje ping na tym kanale; jest tam
+  też przycisk dla tych, których nie było na liście. `/loot` pokazuje zgłaszającemu, kogo brakuje, i pozwala przypomnieć (raz na osobę)
+  oraz dodać lub usunąć graczy (do 50). Tę samą listę widzą w historii bossów na stronie zgłaszający i admini.
+  Admini (`ADMIN_DISCORD_IDS`) mają w `/loot` także otwarte prośby innych graczy i mogą przypomnieć za zgłaszającego, ale nie zmieniają listy. Prośba wygasa po 48 godzinach.
+  Te DM nie zależą od `DISCORD_DM_ENABLED`. Bot potrzebuje na kanale uprawnienia *Attach Files*.
 
 Interfejs użytkownika (aplikacja webowa, wiadomości i komendy bota, komunikaty błędów API) jest po angielsku.
 
@@ -129,10 +137,10 @@ Bez `DISCORD_TOKEN` bot działa w trybie **dry-run**: konsumuje zdarzenia i logu
 
 1. Utwórz aplikację na https://discord.com/developers/applications, w zakładce *Bot* wygeneruj token.
 2. Zaproś bota przez *OAuth2 → URL Generator* ze scope'ami `bot` i `applications.commands`
-   oraz uprawnieniami *View Channels*, *Send Messages*, *Embed Links*, *Read Message History*
-   i *Mention @everyone, @here and All Roles* (`permissions=216064`; to ostatnie tylko dla pingu ról
+   oraz uprawnieniami *View Channels*, *Send Messages*, *Embed Links*, *Attach Files*, *Read Message History*
+   i *Mention @everyone, @here and All Roles* (`permissions=248832`; to ostatnie tylko dla pingu ról
    z `DISCORD_PING_ROLE_IDS`, bez niego wystarczy `84992` i rola z „Allow anyone to @mention”), np.
-   `https://discord.com/oauth2/authorize?client_id=<DISCORD_APPLICATION_ID>&scope=bot+applications.commands&permissions=216064`.
+   `https://discord.com/oauth2/authorize?client_id=<DISCORD_APPLICATION_ID>&scope=bot+applications.commands&permissions=248832`.
    Bot edytuje i usuwa tylko własne wiadomości, więc *Manage Messages* ani privileged intents nie są potrzebne.
 3. Na serwerze utwórz kanały tekstowe `#wardens-<świat>`, np. `#wardens-monza`.
 4. W `.env` ustaw `DISCORD_TOKEN`, `DISCORD_APPLICATION_ID` i (dla natychmiastowej rejestracji

@@ -55,6 +55,8 @@ export interface BossSpawn {
 
 /** Wardens and Nemesis bosses have separate Discord channels. */
 export type AlertKind = 'warden' | 'boss';
+/** What a Discord channel can be chosen for: alerts, or the screenshots of the bosses' loot. */
+export type ChannelKind = AlertKind | 'loot';
 
 export interface Me {
   id: number;
@@ -242,6 +244,13 @@ export interface HistoryEntry {
   /** Bosses only: who clicked [On site] / [OMW] on the alerts. */
   on_site?: HistoryEntry['reported_by'][];
   on_my_way?: HistoryEntry['reported_by'][];
+  /** Boss reports whose reporter asked for loot screenshots on Discord; only the reporter and admins get it. */
+  loot?: {
+    is_yours: boolean;
+    open: boolean;
+    expires_at: string;
+    players: { discord_user_id: string; name: string | null; status: 'WAITING' | 'SENT'; dm_failed: boolean; message_url: string | null }[];
+  };
   created_at: string;
   expires_at: string;
 }
