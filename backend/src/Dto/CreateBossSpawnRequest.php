@@ -38,9 +38,9 @@ final readonly class CreateBossSpawnRequest
         #[Assert\Regex('/^\d{17,20}$/', message: 'Not a Discord server id.')]
         public ?string $discordGuildId = null,
 
-        /** Set by the bot when the player's own message pinged the boss's role already. */
-        #[SerializedName('role_pinged')]
-        public bool $rolePinged = false,
+        /** Set by the bot: only reports from the website ping the boss's role. */
+        #[SerializedName('from_discord')]
+        public bool $fromDiscord = false,
     ) {
         $location = null === $locationDescription ? '' : PlainTextSanitizer::sanitize($locationDescription);
         $this->locationDescription = '' === $location ? null : $location;

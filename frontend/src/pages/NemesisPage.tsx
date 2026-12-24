@@ -169,7 +169,7 @@ export default function NemesisPage() {
               <p>
                 <strong>{duplicate.boss.name}</strong> is already reported on {duplicate.server_name}
                 {duplicate.location ? `: ${duplicate.location}` : ''} (by{' '}
-                {reporterName(duplicate)}). Its role was pinged already.
+                {reporterName(duplicate)}). Its alert is already out.
               </p>
               <div className="flex flex-wrap justify-end gap-2">
                 <button type="button" className="btn-quiet" onClick={() => setDuplicate(null)}>

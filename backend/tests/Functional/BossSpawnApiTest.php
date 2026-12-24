@@ -48,12 +48,23 @@ final class BossSpawnApiTest extends ApiTestCase
         $event = $this->events()[0];
         self::assertInstanceOf(BossSpawnedEvent::class, $event);
         self::assertSame([$data['id'], 'Ferumbras', self::DISCORD_ID], [$event->spawnId, $event->bossName, $event->reportedByDiscordUserId]);
+        self::assertFalse($event->fromDiscord, 'a report from the website pings the role');
         self::assertSame(0, $this->em->getRepository(WardenSpawn::class)->count([]), 'never counted as a Warden');
 
         $list = $this->requestJson('GET', '/api/v1/boss-spawns?server_name=Monza', null, $token);
         self::assertSame([$data['id']], array_column($list['boss_spawns'], 'id'));
         $other = $this->requestJson('GET', '/api/v1/boss-spawns?server_name=Secura', null, $token);
         self::assertSame([], $other['boss_spawns']);
+    }
+
+    public function testTellsTheBotAboutReportsFromDiscord(): void
+    {
+        $this->report($this->tokenFor($this->createUser(discordUserId: self::DISCORD_ID)), ['from_discord' => true]);
+
+        self::assertResponseStatusCodeSame(201);
+        $event = $this->events()[0];
+        self::assertInstanceOf(BossSpawnedEvent::class, $event);
+        self::assertTrue($event->fromDiscord);
     }
 
     public function testRejectsInvalidReports(): void

@@ -99,8 +99,8 @@ export interface BossSpawned {
   reported_by_name: string | null;
   /** The only server that gets the alert; null = every server the reporter is on. */
   discord_guild_id: string | null;
-  /** The role was pinged by the player's own message: mention it without a second ping. */
-  role_pinged: boolean;
+  /** Reported on Discord: the alert is the embed alone and pings nobody. */
+  from_discord: boolean;
   created_at: string;
   expires_at: string;
 }
@@ -311,7 +311,7 @@ export function parseEvent(raw: string): WardenEvent {
             : [],
           reported_by_name: optionalString(data, 'reported_by_name'),
           discord_guild_id: optionalString(data, 'discord_guild_id'),
-          role_pinged: data.role_pinged === true,
+          from_discord: data.from_discord === true,
           created_at: expectString(data, 'created_at'),
           expires_at: expectString(data, 'expires_at'),
         },

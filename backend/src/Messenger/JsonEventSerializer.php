@@ -116,7 +116,7 @@ final class JsonEventSerializer implements SerializerInterface
                 'reported_by_characters' => $message->reportedByCharacters,
                 'reported_by_name' => $message->reportedByName,
                 'discord_guild_id' => $message->discordGuildId,
-                'role_pinged' => $message->rolePinged,
+                'from_discord' => $message->fromDiscord,
                 'created_at' => self::formatDate($message->createdAt),
                 'expires_at' => self::formatDate($message->expiresAt),
             ]],
@@ -234,7 +234,7 @@ final class JsonEventSerializer implements SerializerInterface
                     discordGuildId: $data['discord_guild_id'] ?? null,
                     createdAt: new \DateTimeImmutable($data['created_at']),
                     expiresAt: new \DateTimeImmutable($data['expires_at']),
-                    rolePinged: $data['role_pinged'] ?? false,
+                    fromDiscord: $data['from_discord'] ?? false,
                 ),
                 self::BOSS_KILLED => new BossKilledEvent(
                     spawnId: $data['spawn_id'],

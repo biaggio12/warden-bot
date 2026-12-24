@@ -22,8 +22,8 @@ export interface BossNotifierOptions {
 }
 
 /**
- * Alerts about Nemesis bosses. Simpler than the Wardens' Notifier: the role named after
- * the boss is pinged instead of the players missing the monster, and the alert's own embed holds everything
+ * Alerts about Nemesis bosses. Simpler than the Wardens' Notifier: a report
+ * from the website pings the role named after the boss, one from Discord nobody, and the alert's own embed holds everything
  * needed after a restart.
  */
 export class BossNotifier {
@@ -58,8 +58,8 @@ export class BossNotifier {
     }
     const posted: Message[] = [];
     for (const channel of channels) {
-      const { content, roleIds } = this.pingFor(spawn, channel);
-      if (roleIds.length === 0) {
+      const ping = spawn.from_discord ? null : this.pingFor(spawn, channel);
+      if (ping?.roleIds.length === 0) {
         console.warn(`[boss] ${channel.guild.name} has no role named "${spawn.boss.name}": the alert pings nobody there`);
       }
       try {
@@ -67,7 +67,7 @@ export class BossNotifier {
         // case only the answer to the first one was lost (25 characters at most).
         const nonce = spawn.spawn_id.replaceAll('-', '').slice(-25);
         const alert = await this.retrying(spawn, () =>
-          channel.send({ ...buildBossMessage(spawn), content, allowedMentions: { parse: [], roles: spawn.role_pinged ? [] : roleIds }, nonce, enforceNonce: true }),
+          channel.send({ ...buildBossMessage(spawn), content: ping?.content, allowedMentions: { parse: [], roles: ping?.roleIds ?? [] }, nonce, enforceNonce: true }),
         );
         posted.push(alert);
         this.scheduleEnd(alert, new Date(spawn.expires_at), spawn.spawn_id);

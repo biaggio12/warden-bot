@@ -50,10 +50,11 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
 
 - **Bossy Nemesis:** zakładka *Report → Nemesis* i komenda `/nemesis boss [location] [info]` zgłaszają bossa z klasy
   Nemesis (94 bossy z `backend/data/nemesis.json`, bez questowych). Zgłoszeniem jest też oznaczenie roli bossa
-  (`@Dracola`) na kanale Nemesis przez gracza z połączonym kontem: bot wysyła wtedy alert bez drugiego pingu. Każdy boss ma w tym pliku swoje miejsca (`spots`), więc lokalizacji nie
+  (`@Dracola`) na kanale Nemesis przez gracza z połączonym kontem: po czym bot wysyła alert. Każdy boss ma w tym pliku swoje miejsca (`spots`), więc lokalizacji nie
   trzeba podawać; gdy miejsc jest kilka, strona i bot pytają o wybór. Alert idzie na osobny kanał `#nemesis-<świat>`
-  (`NEMESIS_CHANNEL_PREFIX`, albo kanał wybrany w Players → „Discord Nemesis channels”) i pinguje rolę
-  o nazwie bossa na danym serwerze (np. „Dracola”, wielkość liter bez znaczenia); wzmianka zostaje w alercie. Gdy serwer jej nie ma, pingowane
+  (`NEMESIS_CHANNEL_PREFIX`, albo kanał wybrany w Players → „Discord Nemesis channels”) i, gdy boss został
+  zgłoszony przez stronę, pinguje rolę o nazwie bossa na danym serwerze (np. „Dracola”, wielkość liter bez znaczenia).
+  Zgłoszenie z Discorda (`/nemesis` albo oznaczenie roli) wysyła sam embed, bez pingu. Gdy serwer jej nie ma, pingowane
   są role z `DISCORD_NEMESIS_ROLE_IDS` (ID po przecinku; puste = bez pingu). Pod alertem są przyciski `[OMW]`, `[On site]` i `[Dead]`.
   Śmierć bossa może zgłosić każdy gracz z połączonym kontem, a gracze z listy OMW dostają wtedy ping. Zgłoszenie
   jest aktywne 30 minut. Nie daje punktów i nie liczy się do podsumowań ani pojedynków. Historia i statystyki bossów

@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ComponentType, MessageFlags, PermissionFlagsBits, escapeMarkdown, type Message, type StringSelectMenuBuilder } from 'discord.js';
+import { ActionRowBuilder, ComponentType, MessageFlags, escapeMarkdown, type Message, type StringSelectMenuBuilder } from 'discord.js';
 import type { AlertChannels } from './alertChannels.js';
 import { ApiError, type ApiClient, type Boss } from './api.js';
 import { SPOT_TIMEOUT_MS, pickedSpot, spotMenu } from './bossCommand.js';
@@ -62,16 +62,8 @@ export class BossMentions {
       location_description: location,
       additional_info: null,
       discord_guild_id: message.guildId,
-      role_pinged: this.hasPinged(message, boss),
+      from_discord: true,
     });
-  }
-
-  /** Whether the message itself notified the role: Discord ignores mentions the author may not make. */
-  private hasPinged(message: Message<true>, boss: Boss): boolean {
-    return (
-      message.mentions.roles.some((role) => roleKey(role.name) === roleKey(boss.name) && role.mentionable) ||
-      (message.member?.permissionsIn(message.channel).has(PermissionFlagsBits.MentionEveryone) ?? false)
-    );
   }
 
   /** Asks the author where the boss is; null when they are not sure or do not answer. */

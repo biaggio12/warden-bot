@@ -27,7 +27,7 @@ const boss = (overrides: Partial<BossSpawned> = {}): BossSpawned => ({
   reported_by_characters: ['Sir Tester'],
   reported_by_name: null,
   discord_guild_id: null,
-  role_pinged: false,
+  from_discord: false,
   created_at: '2026-12-24T12:00:00Z',
   expires_at: '2026-12-24T12:30:00Z',
   ...overrides,
@@ -136,11 +136,12 @@ describe('BossNotifier', () => {
     expect(sent[0].edit).not.toHaveBeenCalled();
   });
 
-  it("mentions the role without a ping when the player's message pinged it", async () => {
+  it("posts the embed alone for a report from Discord", async () => {
     const { notifier, sent } = setup();
-    await notifier.onSpawned(boss({ role_pinged: true }));
+    await notifier.onSpawned(boss({ from_discord: true }));
 
-    expect(sent[0].content).toBe(`<@&${ROLE}>`);
+    expect(sent[0].payload.content).toBeUndefined();
+    expect(sent[0].embeds[0].title).toBe('👹 Ferumbras');
     expect(sent[0].payload.allowedMentions).toEqual({ parse: [], roles: [] });
   });
 
@@ -349,7 +350,7 @@ describe('/nemesis and its buttons', () => {
       location_description: null,
       additional_info: null,
       discord_guild_id: 'guild-1',
-      role_pinged: false,
+      from_discord: true,
     });
     expect(i.editReply).toHaveBeenCalledWith({ components: [], content: expect.stringContaining('#nemesis-monza') });
   });
@@ -433,7 +434,7 @@ describe('tagging a boss in a Nemesis channel', () => {
     const handler = new BossMentions(client, new MonsterCatalog(client), new CachedList(async () => BOSSES, 'bosses'), new AlertChannels(async () => [], 'nemesis-'), 'http://web');
     return { api, handler };
   }
-  const message = (role: string, { channel = 'nemesis-monza', bot = false, mentionable = true, mayPing = false } = {}, choose: (options: any) => Promise<unknown> = async () => undefined) => {
+  const message = (role: string, { channel = 'nemesis-monza', bot = false } = {}, choose: (options: any) => Promise<unknown> = async () => undefined) => {
     const reply = { delete: vi.fn(async () => undefined), awaitMessageComponent: vi.fn(choose) };
     return {
       author: { id: '7', bot },
@@ -441,21 +442,18 @@ describe('tagging a boss in a Nemesis channel', () => {
       guildId: 'guild-1',
       inGuild: () => true,
       channel: { id: 'c', name: channel },
-      member: { permissionsIn: () => ({ has: () => mayPing }) },
-      mentions: { roles: new Collection([['r', { id: 'r', name: role, mentionable }]]) },
+      mentions: { roles: new Collection([['r', { id: 'r', name: role }]]) },
       reply: vi.fn(async (_: unknown) => reply),
       prompt: reply,
     };
   };
-  const report = { boss_id: 24, server_name: 'Monza', location_description: null, additional_info: null, discord_guild_id: 'guild-1', role_pinged: true };
+  const report = { boss_id: 24, server_name: 'Monza', location_description: null, additional_info: null, discord_guild_id: 'guild-1', from_discord: true };
 
-  it('reports it, pinging the role only when the message could not', async () => {
+  it('reports it', async () => {
     const { api, handler } = mentions();
     await handler.handle(message('dracola') as never);
-    await handler.handle(message('Dracola', { mentionable: false, mayPing: true }) as never);
-    await handler.handle(message('Dracola', { mentionable: false }) as never);
 
-    expect(api.reportBoss.mock.calls).toEqual([['7', report], ['7', report], ['7', { ...report, role_pinged: false }]]);
+    expect(api.reportBoss.mock.calls).toEqual([['7', report]]);
   });
 
   it('ignores other channels, other roles, bots and bosses already reported', async () => {
