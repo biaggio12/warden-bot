@@ -14,7 +14,7 @@ vi.mock('../api/endpoints', () => ({
   endpoints: {
     players: vi.fn(),
     worlds: vi.fn(),
-    admin: { block: vi.fn(), unblock: vi.fn(), unlinkDiscord: vi.fn(), deleteUser: vi.fn(), addCharacter: vi.fn(), deleteCharacter: vi.fn(), resetPassword: vi.fn(), reports: vi.fn(), deleteReport: vi.fn(), grantModerator: vi.fn(), revokeModerator: vi.fn(), actions: vi.fn(), alertChannels: vi.fn(), setAlertChannel: vi.fn(), resetAlertChannel: vi.fn(), duels: vi.fn(), duelDetails: vi.fn(), flags: vi.fn() },
+    admin: { block: vi.fn(), unblock: vi.fn(), unlinkDiscord: vi.fn(), deleteUser: vi.fn(), addCharacter: vi.fn(), deleteCharacter: vi.fn(), resetPassword: vi.fn(), reports: vi.fn(), deleteReport: vi.fn(), bossReports: vi.fn(), deleteBossReport: vi.fn(), grantModerator: vi.fn(), revokeModerator: vi.fn(), actions: vi.fn(), alertChannels: vi.fn(), setAlertChannel: vi.fn(), resetAlertChannel: vi.fn(), duels: vi.fn(), duelDetails: vi.fn(), flags: vi.fn() },
   },
 }));
 
@@ -28,11 +28,11 @@ const renderPage = (isAdmin = true) =>
 const players: Player[] = [
   {
     id: 2, email: 'lukasz@example.com', discord_username: null, discord_linked: false, is_admin: false, is_moderator: false, blocked: false, created_at: '2026-10-30T08:00:00Z',
-    characters: [], reports: 0, unconfirmed_reports: 0, reports_flagged: false, last_report_at: null, bestiary_marks: 0,
+    characters: [], reports: 0, boss_reports: 0, unconfirmed_reports: 0, reports_flagged: false, last_report_at: null, bestiary_marks: 0,
   },
   {
     id: 1, email: null, discord_username: 'Rival', discord_linked: true, is_admin: true, is_moderator: false, blocked: false, created_at: '2026-10-29T08:00:00Z',
-    characters: [{ id: 'c9', name: 'Old Druid', server_name: 'Secura' }], reports: 3, unconfirmed_reports: 0, reports_flagged: false, last_report_at: '2026-10-30T07:00:00Z', bestiary_marks: 412,
+    characters: [{ id: 'c9', name: 'Old Druid', server_name: 'Secura' }], reports: 3, boss_reports: 0, unconfirmed_reports: 0, reports_flagged: false, last_report_at: '2026-10-30T07:00:00Z', bestiary_marks: 412,
   },
 ];
 
@@ -318,6 +318,38 @@ describe('PlayersPage', () => {
     expect(await screen.findByText('Rival has not reported any Warden yet.')).toBeInTheDocument();
     expect(screen.getByText('2 reports')).toBeInTheDocument();
     expect(endpoints.admin.actions).toHaveBeenCalledTimes(2); // the history is reloaded
+  });
+
+  it('shows and deletes Nemesis reports apart from Wardens', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('');
+    const rival = { ...players[1]!, boss_reports: 1 };
+    const none = {
+      total: 0, last_7_days: 0, last_30_days: 0, first_report_at: null, last_report_at: null,
+      by_status: { active: 0, killed: 0, expired: 0 }, unconfirmed: 0, flagged: false, worlds: [], monsters: [], recent: [],
+    };
+    vi.mocked(endpoints.players).mockResolvedValue([rival]);
+    vi.mocked(endpoints.admin.reports).mockResolvedValue(none);
+    vi.mocked(endpoints.admin.bossReports)
+      .mockResolvedValueOnce({
+        ...none, total: 1, by_status: { active: 0, killed: 1, expired: 0 },
+        recent: [{ id: 'b1', monster: 'Tyrn', image_url: null, server_name: 'Monza', location: 'Vandura Wyrm Cave', city: null, status: 'KILLED', created_at: '2026-12-24T07:00:00Z' }],
+      })
+      .mockResolvedValueOnce(none);
+    vi.mocked(endpoints.admin.deleteBossReport).mockResolvedValue({ user: { ...rival, boss_reports: 0 } });
+    renderPage();
+
+    expect(await screen.findByText('1 Nemesis report')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reports' }));
+    expect(await screen.findByText('Rival has not reported any Warden yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Nemesis (1)' }));
+    expect(await screen.findByText('Vandura Wyrm Cave')).toBeInTheDocument();
+    expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete the report of Tyrn on Monza' }));
+    expect(endpoints.admin.deleteBossReport).toHaveBeenCalledWith('b1', undefined);
+    expect(endpoints.admin.deleteReport).not.toHaveBeenCalled();
+    expect(await screen.findByText('Rival has not reported any Nemesis boss yet.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Nemesis (0)' })).toBeInTheDocument();
   });
 
   it('lets an admin make a player a moderator', async () => {

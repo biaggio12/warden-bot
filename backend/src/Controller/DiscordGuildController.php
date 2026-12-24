@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Enum\AlertKind;
 use App\Service\DiscordGuildDirectory;
 use App\Service\WorldRegistry;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -24,10 +25,11 @@ final class DiscordGuildController extends AbstractController
         DiscordGuildDirectory $directory,
         WorldRegistry $worlds,
         #[MapQueryParameter('server_name')] string $serverName = '',
+        #[MapQueryParameter] AlertKind $kind = AlertKind::Warden,
     ): JsonResponse {
         $discordUserId = $user->getDiscordUserId();
         $guilds = null !== $discordUserId && $worlds->isActive($serverName)
-            ? $directory->guildsFor($discordUserId, $worlds->canonicalize($serverName))
+            ? $directory->guildsFor($discordUserId, $worlds->canonicalize($serverName), $kind)
             : [];
 
         return $this->json(['enabled' => $directory->isEnabled(), 'guilds' => $guilds]);

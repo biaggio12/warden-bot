@@ -6,12 +6,15 @@ use App\Dto\CreateCharacterRequest;
 use App\Entity\AdminAction;
 use App\Entity\Character;
 use App\Entity\User;
+use App\Enum\AlertKind;
 use App\Http\DateWindow;
 use App\Http\Problem;
 use App\Repository\ApiTokenRepository;
+use App\Repository\BossSpawnRepository;
 use App\Repository\CharacterRepository;
 use App\Repository\UserRepository;
 use App\Repository\WardenSpawnRepository;
+use App\Message\BossDeletedEvent;
 use App\Message\WardenDeletedEvent;
 use App\Security\AdminPolicy;
 use App\Service\ReporterStats;
@@ -111,7 +114,7 @@ final class AdminController extends AbstractController
         return $this->json(['users' => $this->directory->all()]);
     }
 
-    /** How often and what one player has reported: for the Reports panel in the Players tab. `from` / `until` narrow it to those dates. */
+    /** How often and what one player has reported: for the Reports panel in the Players tab. `from` / `until` narrow it to those dates, `kind=boss` shows the Nemesis reports. */
     #[Route('/users/{id<\d+>}/reports', name: 'api_admin_user_reports', methods: ['GET'])]
     public function reports(
         int $id,
@@ -119,6 +122,7 @@ final class AdminController extends AbstractController
         ReporterStats $stats,
         #[MapQueryParameter] ?string $from = null,
         #[MapQueryParameter] ?string $until = null,
+        #[MapQueryParameter] AlertKind $kind = AlertKind::Warden,
     ): JsonResponse {
         if ($denied = $this->notAllowed($admin, self::STAFF)) {
             return $denied;
@@ -132,23 +136,31 @@ final class AdminController extends AbstractController
             return $window;
         }
 
-        return $this->json($stats->of($id, $window));
+        return $this->json($stats->of($id, $window, $kind));
     }
 
     /**
-     * Deletes a report (false or duplicate) so it leaves the stats; the bot deletes its alerts
+     * Deletes a report (false or duplicate; `kind=boss`: a Nemesis one) so it leaves the stats; the bot deletes its alerts
      * on Discord. Answers with the reporter's updated row (null when their account is gone).
      */
     #[Route('/reports/{spawnId}', name: 'api_admin_report_delete', methods: ['DELETE'])]
-    public function deleteReport(string $spawnId, #[CurrentUser] User $admin, WardenSpawnRepository $spawns, MessageBusInterface $bus): JsonResponse
-    {
+    public function deleteReport(
+        string $spawnId,
+        #[CurrentUser] User $admin,
+        WardenSpawnRepository $spawns,
+        BossSpawnRepository $bossSpawns,
+        MessageBusInterface $bus,
+        #[MapQueryParameter] AlertKind $kind = AlertKind::Warden,
+    ): JsonResponse {
         if ($denied = $this->notAllowed($admin, self::STAFF)) {
             return $denied;
         }
-        $spawn = $spawns->findByIdString($spawnId) ?? throw $this->createNotFoundException('Report not found.');
+        $isBoss = AlertKind::Boss === $kind;
+        $spawn = ($isBoss ? $bossSpawns : $spawns)->findByIdString($spawnId) ?? throw $this->createNotFoundException('Report not found.');
         $reporter = $spawn->getReportedBy();
-        $event = new WardenDeletedEvent($spawn->getId()->toRfc4122(), $spawn->getServerName());
-        $details = \sprintf('%s on %s, %s UTC', $spawn->getMonster()->getName(), $spawn->getServerName(), $spawn->getCreatedAt()->setTimezone(new \DateTimeZone('UTC'))->format('j M H:i'));
+        $id = $spawn->getId()->toRfc4122();
+        $event = $isBoss ? new BossDeletedEvent($id, $spawn->getServerName()) : new WardenDeletedEvent($id, $spawn->getServerName());
+        $details = \sprintf('%s on %s, %s UTC', ($isBoss ? $spawn->getBoss() : $spawn->getMonster())->getName(), $spawn->getServerName(), $spawn->getCreatedAt()->setTimezone(new \DateTimeZone('UTC'))->format('j M H:i'));
 
         $this->em->remove($spawn);
         $this->em->persist(new AdminAction($admin, $reporter, 'delete_report', $details, $this->clock->now(), reason: $this->reason()));

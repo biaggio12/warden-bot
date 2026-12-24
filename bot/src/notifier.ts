@@ -505,7 +505,7 @@ function isUnknownMessage(error: unknown): boolean {
   return error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMessage;
 }
 
-async function ignoreUnknownMessage(action: Promise<unknown>, what: string): Promise<void> {
+export async function ignoreUnknownMessage(action: Promise<unknown>, what: string): Promise<void> {
   try {
     await action;
   } catch (error) {

@@ -29,14 +29,16 @@ final readonly class UserDirectory
     /**
      * Newest accounts first.
      *
-     * @return list<array{id: int, email: ?string, discord_username: ?string, discord_linked: bool, is_admin: bool, is_moderator: bool, blocked: bool, created_at: string, characters: list<array{id: string, name: string, server_name: string}>, reports: int, unconfirmed_reports: int, reports_flagged: bool, last_report_at: ?string, bestiary_marks: int}>
+     * @return list<array{id: int, email: ?string, discord_username: ?string, discord_linked: bool, is_admin: bool, is_moderator: bool, blocked: bool, created_at: string, characters: list<array{id: string, name: string, server_name: string}>, reports: int, boss_reports: int, unconfirmed_reports: int, reports_flagged: bool, last_report_at: ?string, bestiary_marks: int}>
      */
     public function all(?int $only = null): array
     {
         $rows = $this->db->fetchAllAssociative(
             "SELECT u.id, u.email, u.discord_username, u.discord_user_id, u.created_at, u.blocked_at, u.moderator,
                     (SELECT COUNT(*) FROM warden_spawns s WHERE s.reported_by_user_id = u.id) AS reports,
-                    (SELECT MAX(s.created_at) FROM warden_spawns s WHERE s.reported_by_user_id = u.id) AS last_report_at,
+                    (SELECT COUNT(*) FROM boss_spawns b WHERE b.reported_by_user_id = u.id) AS boss_reports,
+                    GREATEST((SELECT MAX(s.created_at) FROM warden_spawns s WHERE s.reported_by_user_id = u.id),
+                             (SELECT MAX(b.created_at) FROM boss_spawns b WHERE b.reported_by_user_id = u.id)) AS last_report_at,
                     (SELECT COUNT(*) FROM warden_spawns s WHERE s.reported_by_user_id = u.id
                       AND (s.status = 'KILLED' OR s.status = 'EXPIRED' OR s.expires_at <= :now)) AS ended_reports,
                     (SELECT COUNT(*) FROM warden_spawns s WHERE s.reported_by_user_id = u.id AND ".ReporterStats::unconfirmedSql().") AS unconfirmed_reports,
@@ -63,6 +65,7 @@ final readonly class UserDirectory
             'created_at' => self::iso((string) $r['created_at']),
             'characters' => $characters[(int) $r['id']] ?? [],
             'reports' => (int) $r['reports'],
+            'boss_reports' => (int) $r['boss_reports'],
             'unconfirmed_reports' => (int) $r['unconfirmed_reports'],
             'reports_flagged' => ReporterStats::flagged((int) $r['ended_reports'], (int) $r['unconfirmed_reports']),
             'last_report_at' => null === $r['last_report_at'] ? null : self::iso((string) $r['last_report_at']),

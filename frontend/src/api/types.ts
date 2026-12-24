@@ -31,6 +31,31 @@ export interface WardenSpawn {
   your_characters?: { missing: string[]; done: string[] };
 }
 
+/** A boss of the Bosstiary's Nemesis class. */
+export interface Boss {
+  id: number;
+  name: string;
+  /** The places it is known to appear at. */
+  spots: string[];
+  image_url: string | null;
+}
+
+export interface BossSpawn {
+  id: string;
+  boss: Boss;
+  server_name: string;
+  /** As reported, else the boss's known spot(s). */
+  location: string | null;
+  additional_info: string | null;
+  reported_by: { characters: string[]; discord_name: string | null };
+  status: 'ACTIVE' | 'KILLED' | 'EXPIRED';
+  created_at: string;
+  expires_at: string;
+}
+
+/** Wardens and Nemesis bosses have separate Discord channels. */
+export type AlertKind = 'warden' | 'boss';
+
 export interface Me {
   id: number;
   /** null for accounts created through Discord without a verified e-mail */
@@ -58,7 +83,10 @@ export interface Player {
   blocked: boolean;
   created_at: string;
   characters: Character[];
+  /** Wardens. */
   reports: number;
+  /** Nemesis bosses. */
+  boss_reports: number;
   /** Reports that ended without anyone confirming them (the rules of the points). */
   unconfirmed_reports: number;
   /** Many ended reports, at least half never confirmed: maybe made-up Wardens. */
@@ -155,6 +183,17 @@ export interface Stats {
   };
 }
 
+/** The Nemesis side of the Stats tab; boss reports earn no points. */
+export interface BossStats {
+  period: StatsPeriod;
+  totals: { reports: number; killed: number; active_now: number };
+  reports_per_day: Stats['reports_per_day'];
+  top_bosses: CountRow[];
+  top_worlds: CountRow[];
+  leaderboard: Stats['leaderboard'];
+  you: { reports: number; rank: number | null; reporters: number };
+}
+
 export interface DiscordConfig {
   enabled: boolean;
   authorize_url: string | null;
@@ -200,6 +239,9 @@ export interface HistoryEntry {
   status: 'ACTIVE' | 'KILLED' | 'EXPIRED';
   /** Players who clicked [On my way] or [No Need] on its alerts. */
   responded: number;
+  /** Bosses only: who clicked [On site] / [OMW] on the alerts. */
+  on_site?: HistoryEntry['reported_by'][];
+  on_my_way?: HistoryEntry['reported_by'][];
   created_at: string;
   expires_at: string;
 }

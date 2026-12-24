@@ -2,19 +2,21 @@
 
 namespace App\Service;
 
+use App\Enum\AlertKind;
 use App\Http\DateWindow;
 use App\Http\Json;
 use Doctrine\DBAL\Connection;
 use Psr\Clock\ClockInterface;
 
 /**
- * How one player has reported Wardens, for the admin's Players tab: how often, how
+ * How one player has reported Wardens (or Nemesis bosses), for the admin's Players tab: how often, how
  * recently, how the reports ended, on which worlds, which monsters, and the latest ones.
  * With a date window everything but `last_7_days` / `last_30_days` counts only the reports
  * made in it.
  *
  * `unconfirmed`: reports that ended without anyone confirming them (the rules of the points,
- * see ReportScoring). Many of those may mean made-up Wardens.
+ * see ReportScoring). Many of those may mean made-up Wardens. Always 0 for bosses, which
+ * have no points.
  */
 final readonly class ReporterStats
 {
@@ -52,11 +54,12 @@ final readonly class ReporterStats
      *     recent: list<array{id: string, monster: string, image_url: ?string, server_name: string, location: string, city: ?string, status: string, created_at: string}>
      * }
      */
-    public function of(int $userId, ?DateWindow $window = null): array
+    public function of(int $userId, ?DateWindow $window = null, AlertKind $kind = AlertKind::Warden): array
     {
         $now = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'));
         [$windowWhere, $windowParams] = $window?->sql('s.created_at') ?? [[], []];
         $in = implode('', array_map(static fn (string $condition): string => " AND $condition", $windowWhere));
+        $unconfirmed = AlertKind::Boss === $kind ? 'FALSE' : self::unconfirmedSql();
         $base = ['user' => $userId] + $windowParams;
         $summary = $this->db->fetchAssociative(
             "SELECT COUNT(*) FILTER (WHERE TRUE$in) AS total,
@@ -65,10 +68,10 @@ final readonly class ReporterStats
                     COUNT(*) FILTER (WHERE s.status = 'ACTIVE' AND s.expires_at > :now$in) AS active,
                     COUNT(*) FILTER (WHERE s.status = 'KILLED'$in) AS killed,
                     COUNT(*) FILTER (WHERE (s.status = 'EXPIRED' OR (s.status = 'ACTIVE' AND s.expires_at <= :now))$in) AS expired,
-                    COUNT(*) FILTER (WHERE ".self::unconfirmedSql()."$in) AS unconfirmed,
+                    COUNT(*) FILTER (WHERE $unconfirmed$in) AS unconfirmed,
                     MIN(s.created_at) FILTER (WHERE TRUE$in) AS first_report_at,
                     MAX(s.created_at) FILTER (WHERE TRUE$in) AS last_report_at
-             FROM warden_spawns s JOIN users u ON u.id = s.reported_by_user_id WHERE s.reported_by_user_id = :user",
+             FROM {$kind->reportsTable()} s JOIN users u ON u.id = s.reported_by_user_id WHERE s.reported_by_user_id = :user",
             $base + [
                 'now' => $now->format('Y-m-d H:i:s'),
                 'week' => $now->modify('-7 days')->format('Y-m-d H:i:s'),
@@ -77,18 +80,18 @@ final readonly class ReporterStats
         ) ?: [];
 
         $worlds = $this->db->fetchAllAssociative(
-            "SELECT s.server_name, COUNT(*) AS reports FROM warden_spawns s WHERE s.reported_by_user_id = :user$in
+            "SELECT s.server_name, COUNT(*) AS reports FROM {$kind->reportsTable()} s WHERE s.reported_by_user_id = :user$in
              GROUP BY s.server_name ORDER BY reports DESC, s.server_name",
             $base,
         );
         $monsters = $this->db->fetchAllAssociative(
-            "SELECT m.name, m.image_url, COUNT(*) AS reports FROM warden_spawns s JOIN monsters m ON m.id = s.monster_id
+            "SELECT m.name, m.image_url, COUNT(*) AS reports FROM {$kind->reportsTable()} s {$kind->creatureJoin()}
              WHERE s.reported_by_user_id = :user$in GROUP BY m.id, m.name, m.image_url ORDER BY reports DESC, m.name LIMIT ".self::TOP_MONSTERS,
             $base,
         );
         $recent = $this->db->fetchAllAssociative(
-            "SELECT s.id, m.name AS monster, m.image_url, s.server_name, s.location_description, s.city, CASE WHEN s.status = 'ACTIVE' AND s.expires_at <= :now THEN 'EXPIRED' ELSE s.status END AS status, s.created_at
-             FROM warden_spawns s JOIN monsters m ON m.id = s.monster_id
+            "SELECT s.id, m.name AS monster, m.image_url, s.server_name, {$kind->locationSql()} AS location_description, {$kind->citySql()} AS city, CASE WHEN s.status = 'ACTIVE' AND s.expires_at <= :now THEN 'EXPIRED' ELSE s.status END AS status, s.created_at
+             FROM {$kind->reportsTable()} s {$kind->creatureJoin()}
              WHERE s.reported_by_user_id = :user$in ORDER BY s.created_at DESC, s.id DESC LIMIT ".self::RECENT,
             $base + ['now' => $now->format('Y-m-d H:i:s')],
         );

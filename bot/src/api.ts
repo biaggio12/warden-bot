@@ -25,6 +25,23 @@ export interface Monster {
   category: string;
 }
 
+export interface Boss {
+  id: number;
+  name: string;
+  /** The places it is known to appear at. */
+  spots: string[];
+}
+
+export interface BossReport {
+  boss_id: number;
+  server_name: string;
+  location_description: string | null;
+  additional_info: string | null;
+  discord_guild_id: string | null;
+  /** Reported by tagging the boss's role, so the alert does not ping it again. */
+  role_tagged: boolean;
+}
+
 export interface SpawnReport {
   monster_id: number;
   server_name: string;
@@ -80,13 +97,47 @@ export class ApiClient {
     await this.request('PUT', this.presencePath(spawnId, messageId), { on_my_way: presence.onMyWay, on_site: presence.onSite });
   }
 
-  private presencePath(spawnId: string, messageId: string): string {
-    return `/internal/warden-spawns/${encodeURIComponent(spawnId)}/presence/${encodeURIComponent(messageId)}`;
+  /** The full [OMW] / [On site] lists of one boss alert. */
+  async getBossPresence(spawnId: string, messageId: string): Promise<Presence> {
+    const body = await this.request<{ on_my_way: string[]; on_site: string[] }>('GET', this.presencePath(spawnId, messageId, 'boss-spawns'));
+    return { onMyWay: body.on_my_way, onSite: body.on_site };
+  }
+
+  /** `names`: Discord names of the players, for the history on the website. */
+  async saveBossPresence(spawnId: string, messageId: string, presence: Presence, names: Record<string, string>): Promise<void> {
+    await this.request('PUT', this.presencePath(spawnId, messageId, 'boss-spawns'), { on_my_way: presence.onMyWay, on_site: presence.onSite, names });
+  }
+
+  private presencePath(spawnId: string, messageId: string, reports: 'warden-spawns' | 'boss-spawns' = 'warden-spawns'): string {
+    return `/internal/${reports}/${encodeURIComponent(spawnId)}/presence/${encodeURIComponent(messageId)}`;
   }
 
   /** The channels admins chose on the website per server and world. */
   async getAlertChannels(): Promise<ChannelAssignment[]> {
     return (await this.request<{ alert_channels: ChannelAssignment[] }>('GET', '/internal/alert-channels')).alert_channels;
+  }
+
+  /** The same for the Nemesis bosses' channels. */
+  async getBossChannels(): Promise<ChannelAssignment[]> {
+    return (await this.request<{ boss_channels?: ChannelAssignment[] }>('GET', '/internal/alert-channels')).boss_channels ?? [];
+  }
+
+  async getBosses(): Promise<Boss[]> {
+    return (await this.request<{ bosses: Boss[] }>('GET', '/bosses')).bosses;
+  }
+
+  /** Reports a Nemesis boss as the linked player; the backend then publishes boss.spawned. */
+  async reportBoss(discordUserId: string, report: BossReport): Promise<void> {
+    await this.request('POST', '/boss-spawns', report, discordUserId);
+  }
+
+  async getActiveBosses(discordUserId: string, serverName: string): Promise<{ boss: { id: number } }[]> {
+    const query = new URLSearchParams({ server_name: serverName });
+    return (await this.request<{ boss_spawns: { boss: { id: number } }[] }>('GET', `/boss-spawns?${query}`, undefined, discordUserId)).boss_spawns;
+  }
+
+  async killBoss(discordUserId: string, spawnId: string): Promise<void> {
+    await this.request('POST', `/boss-spawns/${encodeURIComponent(spawnId)}/kill`, undefined, discordUserId);
   }
 
   /** What happened on each world between `since` and `until`. */

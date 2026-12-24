@@ -1,5 +1,26 @@
 import { api } from './client';
-import type { AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AuthResponse, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
+import type { AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AlertKind, AuthResponse, Boss, BossSpawn, BossStats, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
+
+interface HistoryFilter {
+  serverName?: string;
+  monsterId?: number;
+  reporterId?: number;
+  from?: string;
+  until?: string;
+  before?: string;
+}
+
+function historyQuery(filter: HistoryFilter, creatureParam: 'monster_id' | 'boss_id'): string {
+  const query = new URLSearchParams();
+  if (filter.serverName) query.set('server_name', filter.serverName);
+  if (filter.monsterId) query.set(creatureParam, String(filter.monsterId));
+  if (filter.reporterId) query.set('reporter_id', String(filter.reporterId));
+  if (filter.from) query.set('from', filter.from);
+  if (filter.until) query.set('until', filter.until);
+  if (filter.before) query.set('before', filter.before);
+  const qs = query.toString();
+  return qs ? `?${qs}` : '';
+}
 
 export const endpoints = {
   login: (email: string, password: string) => api<AuthResponse>('POST', '/auth/login', { email, password }),
@@ -27,10 +48,14 @@ export const endpoints = {
       const query = new URLSearchParams(window).toString();
       return api<PlayerReports>('GET', `/admin/users/${id}/reports${query ? `?${query}` : ''}`);
     },
+    /** The same for the player's Nemesis reports. */
+    bossReports: (id: number, window: { from?: string; until?: string } = {}) =>
+      api<PlayerReports>('GET', `/admin/users/${id}/reports?${new URLSearchParams({ ...window, kind: 'boss' })}`),
     grantModerator: (id: number) => api<Player>('POST', `/admin/users/${id}/moderator`),
     revokeModerator: (id: number) => api<Player>('DELETE', `/admin/users/${id}/moderator`),
     /** Answers with the reporter's updated row (null when their account is gone). */
     deleteReport: (spawnId: string, reason?: string) => api<{ user: Player | null }>('DELETE', `/admin/reports/${spawnId}`, { reason }),
+    deleteBossReport: (spawnId: string, reason?: string) => api<{ user: Player | null }>('DELETE', `/admin/reports/${spawnId}?kind=boss`, { reason }),
     actions: () => api<{ actions: AdminActionEntry[] }>('GET', '/admin/actions').then((r) => r.actions),
     /** `from` / `until`: ISO date-times; `userId`: only that player's duels. */
     duels: (filter: { from?: string; until?: string; userId?: number } = {}) => {
@@ -54,17 +79,18 @@ export const endpoints = {
     },
     duelDetails: (id: string) => api<{ duel: AdminDuel; reports: DuelReport[] }>('GET', `/admin/duels/${id}`),
     /** Admins only. `refresh` reads the channels from Discord again. */
-    alertChannels: (refresh = false) => api<AlertChannelSettings>('GET', `/admin/alert-channels${refresh ? '?refresh=1' : ''}`),
-    setAlertChannel: (guildId: string, serverName: string, channelId: string) =>
-      api<AlertChannelSettings>('PUT', '/admin/alert-channels', { guild_id: guildId, server_name: serverName, channel_id: channelId }),
+    alertChannels: (refresh = false, kind: AlertKind = 'warden') =>
+      api<AlertChannelSettings>('GET', `/admin/alert-channels?kind=${kind}${refresh ? '&refresh=1' : ''}`),
+    setAlertChannel: (guildId: string, serverName: string, channelId: string, kind: AlertKind = 'warden') =>
+      api<AlertChannelSettings>('PUT', `/admin/alert-channels?kind=${kind}`, { guild_id: guildId, server_name: serverName, channel_id: channelId }),
     /** Admins only: the bot posts "down for a moment" in every alert channel. */
     botMaintenance: (minutes: number | null, message: string | null) =>
       api<{ back_at: string | null }>('POST', '/admin/bot-maintenance', { minutes, message }),
     /** Admins only: the bot posts "back" in every alert channel. */
     botBackOnline: (message: string | null) => api<unknown>('POST', '/admin/bot-back-online', { message }),
     /** Back to the channel named <prefix><world>. */
-    resetAlertChannel: (guildId: string, serverName: string) =>
-      api<AlertChannelSettings>('DELETE', `/admin/alert-channels/${guildId}/${encodeURIComponent(serverName)}`),
+    resetAlertChannel: (guildId: string, serverName: string, kind: AlertKind = 'warden') =>
+      api<AlertChannelSettings>('DELETE', `/admin/alert-channels/${guildId}/${encodeURIComponent(serverName)}?kind=${kind}`),
   },
   changePassword: (currentPassword: string, newPassword: string) =>
     api<void>('PUT', '/me/password', { current_password: currentPassword, new_password: newPassword }),
@@ -84,29 +110,42 @@ export const endpoints = {
   updateKilledMonsters: (characterId: string, add: number[], remove: number[]) =>
     api<{ monster_ids: number[] }>('PUT', `/characters/${characterId}/killed-monsters`, { add, remove }).then((r) => r.monster_ids),
 
+  bosses: () => api<{ bosses: Boss[] }>('GET', '/bosses').then((r) => r.bosses),
+  activeBosses: (serverName: string) =>
+    api<{ boss_spawns: BossSpawn[] }>('GET', `/boss-spawns?server_name=${encodeURIComponent(serverName)}`).then((r) => r.boss_spawns),
+  reportBoss: (payload: {
+    boss_id: number;
+    server_name: string;
+    /** null: the boss's usual spot(s). */
+    location_description: string | null;
+    additional_info: string | null;
+    /** Only this Discord server gets the alert; null = every server the player is in. */
+    discord_guild_id: string | null;
+  }) => api<BossSpawn>('POST', '/boss-spawns', payload),
+  /** Any player may say a boss is dead; it closes the report for everyone. */
+  killBoss: (id: string) => api<BossSpawn>('POST', `/boss-spawns/${id}/kill`),
+
+  /** Past boss reports, filtered like `history`; `monsterId` is the boss. */
+  bossHistory: (filter: HistoryFilter) =>
+    api<{ boss_spawns: HistoryPage['warden_spawns']; next_before: string | null }>('GET', `/boss-spawns/history${historyQuery(filter, 'boss_id')}`).then(
+      (r): HistoryPage => ({ warden_spawns: r.boss_spawns, next_before: r.next_before }),
+    ),
+  bossReporters: () => api<{ reporters: { id: number; name: string }[] }>('GET', '/boss-spawns/reporters').then((r) => r.reporters),
+  bossStats: (period: StatsPeriod) => api<BossStats>('GET', `/boss-spawns/stats?period=${period}`),
+
   activeSpawns: (serverName?: string) =>
     api<{ warden_spawns: WardenSpawn[] }>('GET', `/warden-spawns${serverName ? `?server_name=${encodeURIComponent(serverName)}` : ''}`).then(
       (r) => r.warden_spawns,
     ),
   /** The Warden was killed before its time ran out: closes the report and takes the Discord alert down. */
   /** `reporterId`: one player's reports; `from` / `until`: ISO date-times. */
-  history: (filter: { serverName?: string; monsterId?: number; reporterId?: number; from?: string; until?: string; before?: string }) => {
-    const query = new URLSearchParams();
-    if (filter.serverName) query.set('server_name', filter.serverName);
-    if (filter.monsterId) query.set('monster_id', String(filter.monsterId));
-    if (filter.reporterId) query.set('reporter_id', String(filter.reporterId));
-    if (filter.from) query.set('from', filter.from);
-    if (filter.until) query.set('until', filter.until);
-    if (filter.before) query.set('before', filter.before);
-    const qs = query.toString();
-    return api<HistoryPage>('GET', `/warden-spawns/history${qs ? `?${qs}` : ''}`);
-  },
+  history: (filter: HistoryFilter) => api<HistoryPage>('GET', `/warden-spawns/history${historyQuery(filter, 'monster_id')}`),
   /** Everyone who has reported a Warden, by name, for the History filter. */
   reporters: () => api<{ reporters: { id: number; name: string }[] }>('GET', '/warden-spawns/reporters').then((r) => r.reporters),
   killSpawn: (id: string) => api<WardenSpawn>('POST', `/warden-spawns/${id}/kill`),
   /** Empty when the player has no linked Discord or the server cannot list them. */
-  discordGuilds: (serverName: string) =>
-    api<{ enabled: boolean; guilds: DiscordGuild[] }>('GET', `/discord-guilds?server_name=${encodeURIComponent(serverName)}`).then((r) => r.guilds),
+  discordGuilds: (serverName: string, kind: AlertKind = 'warden') =>
+    api<{ enabled: boolean; guilds: DiscordGuild[] }>('GET', `/discord-guilds?server_name=${encodeURIComponent(serverName)}&kind=${kind}`).then((r) => r.guilds),
   stats: (period: StatsPeriod) => api<Stats>('GET', `/stats?period=${period}`),
   /** My reports in the period, each with its points and why. */
   myReports: (period: StatsPeriod) => api<MyReports>('GET', `/me/reports?period=${period}`),

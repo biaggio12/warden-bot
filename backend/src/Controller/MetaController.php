@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Http\Json;
+use App\Repository\BossRepository;
 use App\Repository\MonsterRepository;
 use App\Service\CityRegistry;
 use App\Service\WorldRegistry;
@@ -45,5 +46,12 @@ final class MetaController extends AbstractController
         $response->setPublic()->setMaxAge(300);
 
         return $response;
+    }
+
+    #[Route('/bosses', name: 'api_bosses', methods: ['GET'])]
+    public function bosses(BossRepository $bosses): JsonResponse
+    {
+        // Not cached by browsers: an old copy after a deploy would not match the page's code.
+        return $this->json(['bosses' => array_map(Json::boss(...), $bosses->findAllOrdered())]);
     }
 }

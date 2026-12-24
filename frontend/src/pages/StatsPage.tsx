@@ -15,12 +15,20 @@ const PERIODS: { value: StatsPeriod; label: string }[] = [
 
 const PERIOD_KEY = 'warden-tracker.stats-period';
 
-function readPeriod(): StatsPeriod {
+export function readPeriod(): StatsPeriod {
   try {
     const saved = localStorage.getItem(PERIOD_KEY);
     return saved === '7d' || saved === 'all' ? saved : '30d';
   } catch {
     return '30d';
+  }
+}
+
+export function savePeriod(period: StatsPeriod): void {
+  try {
+    localStorage.setItem(PERIOD_KEY, period);
+  } catch {
+    // per-view only
   }
 }
 
@@ -34,11 +42,7 @@ export default function StatsPage() {
   const data = stats.data;
 
   function setPeriod(next: StatsPeriod) {
-    try {
-      localStorage.setItem(PERIOD_KEY, next);
-    } catch {
-      // per-view only
-    }
+    savePeriod(next);
     setPeriodState(next);
   }
 
@@ -48,20 +52,7 @@ export default function StatsPage() {
         title="Stats"
         lead="Who reports the most Wardens, and what turns up where."
         aside={
-          <div role="radiogroup" aria-label="Period" className="cells">
-            {PERIODS.map((p) => (
-              <button
-                key={p.value}
-                type="button"
-                role="radio"
-                aria-checked={period === p.value}
-                onClick={() => setPeriod(p.value)}
-                className={`cell px-4 ${period === p.value ? 'cell-on' : ''}`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+          <PeriodPicker value={period} onChange={setPeriod} />
         }
       />
 
@@ -120,7 +111,26 @@ export default function StatsPage() {
   );
 }
 
-function StatTile({ label, value, note }: { label: string; value: number | string; note?: string }) {
+export function PeriodPicker({ value, onChange }: { value: StatsPeriod; onChange: (period: StatsPeriod) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Period" className="cells">
+      {PERIODS.map((p) => (
+        <button
+          key={p.value}
+          type="button"
+          role="radio"
+          aria-checked={value === p.value}
+          onClick={() => onChange(p.value)}
+          className={`cell px-4 ${value === p.value ? 'cell-on' : ''}`}
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function StatTile({ label, value, note }: { label: string; value: number | string; note?: string }) {
   return (
     <div className="border-outline p-4 sm:p-5 nth-[n+2]:border-l-3 max-lg:nth-3:border-l-0 max-lg:nth-[n+3]:border-t-3">
       <dt className="text-sm text-muted">{label}</dt>
@@ -131,7 +141,7 @@ function StatTile({ label, value, note }: { label: string; value: number | strin
 }
 
 /** One series (reports per day): single hue, no legend; hover shows the exact value. */
-function DailyChart({ days, period }: { days: Stats['reports_per_day']; period: StatsPeriod }) {
+export function DailyChart({ days, period }: { days: Stats['reports_per_day']; period: StatsPeriod }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const max = Math.max(1, ...days.map((d) => d.count));
   const total = days.reduce((sum, d) => sum + d.count, 0);
@@ -204,7 +214,7 @@ interface LeaderRow {
   is_you: boolean;
 }
 
-function Leaderboard({
+export function Leaderboard({
   title,
   rows,
   unit,
@@ -342,7 +352,7 @@ function YourStats({ you, periodLabel }: { you: Stats['you']; periodLabel: strin
 }
 
 /** Ranked rows with the value as text; the bar under each is a visual aid only. */
-function TopList({ title, rows }: { title: string; rows: CountRow[] }) {
+export function TopList({ title, rows }: { title: string; rows: CountRow[] }) {
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
     <section className="panel p-5 sm:p-6">
