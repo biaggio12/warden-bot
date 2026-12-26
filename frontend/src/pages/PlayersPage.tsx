@@ -8,6 +8,7 @@ import DuelReviewSection from '../components/DuelReviewSection';
 import AddCharacterForm from '../components/AddCharacterForm';
 import CollapsibleSection, { openSection } from '../components/CollapsibleSection';
 import { ChevronIcon, TrashIcon } from '../components/Icons';
+import MissingLootSection from '../components/MissingLootSection';
 import MonsterImage from '../components/MonsterImage';
 import { PageHead } from '../components/PageHead';
 import { useToast } from '../components/Toast';
@@ -32,6 +33,8 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
   const players = useAsync(endpoints.players, []);
   const history = useAsync(endpoints.admin.actions, []);
   const flags = useAsync(endpoints.admin.flags, []);
+  const missingLoot = useAsync(() => (isAdmin ? endpoints.admin.missingLoot() : Promise.resolve([])), [isAdmin]);
+  const latePlayers = new Set(missingLoot.data?.flatMap((r) => r.loot.players.filter((p) => p.status === 'WAITING').map((p) => p.discord_user_id))).size;
   const [query, setQuery] = useState('');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [sort, setSort] = useState<'newest' | 'reports'>('newest');
@@ -130,6 +133,13 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
               </ul>
             )}
           </section>
+        </CollapsibleSection>
+      )}
+
+      {isAdmin && (
+        <CollapsibleSection id="missing-loot" title="Missing loot screenshots" summary={latePlayers ? plural(latePlayers, 'player') : undefined}>
+          {missingLoot.error && <p className="panel p-4 text-hp">{missingLoot.error.message}</p>}
+          {missingLoot.data && <MissingLootSection reports={missingLoot.data} />}
         </CollapsibleSection>
       )}
 

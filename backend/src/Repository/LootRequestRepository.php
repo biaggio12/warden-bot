@@ -43,6 +43,21 @@ class LootRequestRepository extends ServiceEntityRepository
         return $qb->getQuery()->getResult();
     }
 
+    /** @return list<LootRequest> newest first */
+    public function findAskedBetween(\DateTimeImmutable $from, \DateTimeImmutable $until): array
+    {
+        return $this->createQueryBuilder('l')
+            ->addSelect('s', 'b')
+            ->join('l.spawn', 's')
+            ->join('s.boss', 'b')
+            ->where('l.askedAt BETWEEN :from AND :until')
+            ->setParameter('from', $from)
+            ->setParameter('until', $until)
+            ->orderBy('l.askedAt', 'DESC')
+            ->getQuery()
+            ->getResult();
+    }
+
     /**
      * The requests about these reports: all of them, or only the reporter's own.
      *

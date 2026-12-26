@@ -5,7 +5,9 @@ import { ChevronIcon } from '../components/Icons';
 import MonsterCombobox from '../components/MonsterCombobox';
 import MonsterImage from '../components/MonsterImage';
 import { PageHead } from '../components/PageHead';
+import RemindLoot from '../components/RemindLoot';
 import { dayString, dayWindow } from '../lib/dates';
+import { playerName } from '../lib/playerName';
 import { useAsync } from '../lib/useAsync';
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -15,11 +17,6 @@ const STATUS: Record<HistoryEntry['status'], { label: string; className: string 
   KILLED: { label: 'Killed', className: 'border-ink-2 text-ink-2' },
   EXPIRED: { label: 'Expired', className: 'border-rule text-muted' },
 };
-
-function playerName(by: HistoryEntry['reported_by'], unknown = 'a deleted account'): string {
-  if (by.characters.length) return by.discord_name ? `${by.characters.join(', ')} (${by.discord_name})` : by.characters.join(', ');
-  return by.discord_name ?? unknown;
-}
 
 /** Who clicked the buttons under a boss's alerts: the counts, unfolding to the names. Nothing when nobody did. */
 function Players({ entry }: { entry: HistoryEntry }) {
@@ -69,7 +66,7 @@ function Loot({ loot }: { loot: NonNullable<HistoryEntry['loot']> }) {
               {missing.map((p) => (
                 <li key={p.discord_user_id}>
                   {name(p)}
-                  {p.dm_failed && <span className="text-muted"> (DMs closed)</span>}
+                  {p.dm_failed ? <span className="text-muted"> (reminder DM not delivered)</span> : p.reminded && <span className="text-muted"> (reminded)</span>}
                 </li>
               ))}
             </ul>
@@ -93,7 +90,6 @@ function Loot({ loot }: { loot: NonNullable<HistoryEntry['loot']> }) {
             </ul>
           </div>
         )}
-        {loot.open && <p className="w-full text-muted">Use /loot on Discord to remind players{loot.is_yours && ' or change the list'}.</p>}
       </div>
     </details>
   );
@@ -239,7 +235,10 @@ export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
                 <Players entry={entry} />
                 {entry.loot && <Loot loot={entry.loot} />}
               </div>
-              <span className={`shrink-0 border-2 px-1.5 text-xs ${STATUS[entry.status].className}`}>{STATUS[entry.status].label}</span>
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                {entry.loot && <RemindLoot spawnId={entry.id} loot={entry.loot} />}
+                <span className={`shrink-0 border-2 px-1.5 text-xs ${STATUS[entry.status].className}`}>{STATUS[entry.status].label}</span>
+              </div>
             </li>
           ))}
         </ol>

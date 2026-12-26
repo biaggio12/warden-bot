@@ -10,6 +10,7 @@ use App\Message\BotBackOnlineEvent;
 use App\Message\BotMaintenanceEvent;
 use App\Message\DuelExpiredEvent;
 use App\Message\DuelFinishedEvent;
+use App\Message\LootReminderEvent;
 use App\Message\WardenDeletedEvent;
 use App\Message\WardenExpiredEvent;
 use App\Message\WardenKilledEvent;
@@ -38,6 +39,7 @@ final class JsonEventSerializer implements SerializerInterface
     public const BOSS_KILLED = 'boss.killed';
     public const BOSS_EXPIRED = 'boss.expired';
     public const BOSS_DELETED = 'boss.deleted';
+    public const LOOT_REMINDER = 'boss.loot_reminder';
 
     public function encode(Envelope $envelope): array
     {
@@ -133,6 +135,11 @@ final class JsonEventSerializer implements SerializerInterface
             $message instanceof BossDeletedEvent => [self::BOSS_DELETED, [
                 'spawn_id' => $message->spawnId,
                 'server_name' => $message->serverName,
+            ]],
+            $message instanceof LootReminderEvent => [self::LOOT_REMINDER, [
+                'spawn_id' => $message->spawnId,
+                'server_name' => $message->serverName,
+                'requested_by_discord_user_id' => $message->requestedByDiscordUserId,
             ]],
             default => throw new \InvalidArgumentException(\sprintf('Message "%s" is not an integration event.', $message::class)),
         };
@@ -244,6 +251,7 @@ final class JsonEventSerializer implements SerializerInterface
                 ),
                 self::BOSS_EXPIRED => new BossExpiredEvent($data['spawn_id'], $data['server_name']),
                 self::BOSS_DELETED => new BossDeletedEvent($data['spawn_id'], $data['server_name']),
+                self::LOOT_REMINDER => new LootReminderEvent($data['spawn_id'], $data['server_name'], $data['requested_by_discord_user_id']),
                 default => throw new MessageDecodingFailedException('Unknown event type.'),
             };
         } catch (\JsonException|\TypeError|\ErrorException $e) {

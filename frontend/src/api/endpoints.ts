@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AlertKind, AuthResponse, Boss, BossSpawn, BossStats, ChannelKind, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
+import type { MissingLoot, AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AlertKind, AuthResponse, Boss, BossSpawn, BossStats, ChannelKind, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
 
 interface HistoryFilter {
   serverName?: string;
@@ -56,6 +56,8 @@ export const endpoints = {
     /** Answers with the reporter's updated row (null when their account is gone). */
     deleteReport: (spawnId: string, reason?: string) => api<{ user: Player | null }>('DELETE', `/admin/reports/${spawnId}`, { reason }),
     deleteBossReport: (spawnId: string, reason?: string) => api<{ user: Player | null }>('DELETE', `/admin/reports/${spawnId}?kind=boss`, { reason }),
+    /** Admins only: loot screenshots still missing 24 hours after they were asked for. */
+    missingLoot: () => api<{ reports: MissingLoot[] }>('GET', '/admin/missing-loot').then((r) => r.reports),
     actions: () => api<{ actions: AdminActionEntry[] }>('GET', '/admin/actions').then((r) => r.actions),
     /** `from` / `until`: ISO date-times; `userId`: only that player's duels. */
     duels: (filter: { from?: string; until?: string; userId?: number } = {}) => {
@@ -125,6 +127,8 @@ export const endpoints = {
   /** Any player may say a boss is dead; it closes the report for everyone. */
   killBoss: (id: string) => api<BossSpawn>('POST', `/boss-spawns/${id}/kill`),
 
+  /** The bot messages those whose loot screenshots are missing, each once; only for the boss's reporter and admins. */
+  remindAboutLoot: (id: string) => api<{ players: number }>('POST', `/boss-spawns/${id}/loot/remind`),
   /** Past boss reports, filtered like `history`; `monsterId` is the boss. */
   bossHistory: (filter: HistoryFilter) =>
     api<{ boss_spawns: HistoryPage['warden_spawns']; next_before: string | null }>('GET', `/boss-spawns/history${historyQuery(filter, 'boss_id')}`).then(

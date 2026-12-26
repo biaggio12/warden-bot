@@ -20,7 +20,7 @@ class LootRequest
 {
     /** How long after the report it may be made, and how long it then takes screenshots. */
     public const HOURS = 48;
-    /** Each gets a private message, so there is a limit. */
+    /** Each is pinged and may get a private reminder, so there is a limit. */
     public const MAX_PLAYERS = 50;
 
     #[ORM\Id]
@@ -127,15 +127,20 @@ class LootRequest
      */
     public function remind(): array
     {
-        $ids = [];
-        foreach ($this->players as $id => $player) {
-            if (LootStatus::Waiting->value === $player['status'] && !$player['reminded']) {
-                $this->players[$id]['reminded'] = true;
-                $ids[] = (string) $id;
-            }
+        $ids = $this->toRemind();
+        foreach ($ids as $id) {
+            $this->players[$id]['reminded'] = true;
         }
 
         return $ids;
+    }
+
+    /** @return list<string> who still owes a screenshot and was not reminded yet */
+    public function toRemind(): array
+    {
+        $waiting = array_filter($this->players, static fn (array $p): bool => LootStatus::Waiting->value === $p['status'] && !$p['reminded']);
+
+        return array_map(strval(...), array_keys($waiting));
     }
 
     /**

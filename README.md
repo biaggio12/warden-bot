@@ -61,11 +61,11 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   są osobno (historia pokazuje też, kto kliknął `[On site]` i `[OMW]`): po najechaniu na *History* lub *Stats* (tak jak na *Report*) rozwija się wybór „Wardens / Nemesis”. Tak samo rozdzielony jest
   panel *Reports* gracza w zakładce *Players*.
 - **Screeny z loota:** gdy boss padnie, pod alertem pojawia się `[Ask for loot]` (tylko dla zgłaszającego; to samo robi
-  `/loot`, także gdy alert już zniknął, do 48 godzin od zgłoszenia). Bot wysyła DM każdemu z listy `[On site]` z przyciskiem
-  `[Add screenshot]`, a dodane obrazki (do 5, po 10 MB) wrzuca na `#loot-<świat>` (`LOOT_CHANNEL_PREFIX`,
-  albo kanał wybrany w Players → „Discord loot channels”). Kto ma zablokowane DM, dostaje ping na tym kanale; jest tam
-  też przycisk dla tych, których nie było na liście. `/loot` pokazuje zgłaszającemu, kogo brakuje, i pozwala przypomnieć (raz na osobę)
-  oraz dodać lub usunąć graczy (do 50). Tę samą listę widzą w historii bossów na stronie zgłaszający i admini.
+  `/loot`, także gdy alert już zniknął, do 48 godzin od zgłoszenia). Bot pinguje wszystkich z listy `[On site]` na `#loot-<świat>`, z przyciskiem
+  `[Add screenshot]`, a dodane obrazki (do 5, po 10 MB) wrzuca po cichu (bez powiadomień, jak `@silent`) na ten sam kanał (`LOOT_CHANNEL_PREFIX`,
+  albo kanał wybrany w Players → „Discord loot channels”). Z przycisku mogą skorzystać też
+  ci, których nie było na liście. DM wysyła dopiero przypomnienie; gdy nie dojdzie, bot pinguje gracza jeszcze raz na kanale. `/loot` pokazuje zgłaszającemu, kogo brakuje, i pozwala przypomnieć (raz na osobę)
+  oraz dodać lub usunąć graczy (do 50). Tę samą listę widzą w historii bossów na stronie zgłaszający i admini; mają tam też przycisk `Remind`. W zakładce *Players* admini mają sekcję „Missing loot screenshots”: kto po 24 godzinach od prośby nadal nie dodał screena (ostatnie 7 dni).
   Admini (`ADMIN_DISCORD_IDS`) mają w `/loot` także otwarte prośby innych graczy i mogą przypomnieć za zgłaszającego, ale nie zmieniają listy. Prośba wygasa po 48 godzinach.
   Te DM nie zależą od `DISCORD_DM_ENABLED`. Bot potrzebuje na kanale uprawnienia *Attach Files*.
 

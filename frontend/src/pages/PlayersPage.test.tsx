@@ -14,7 +14,7 @@ vi.mock('../api/endpoints', () => ({
   endpoints: {
     players: vi.fn(),
     worlds: vi.fn(),
-    admin: { block: vi.fn(), unblock: vi.fn(), unlinkDiscord: vi.fn(), deleteUser: vi.fn(), addCharacter: vi.fn(), deleteCharacter: vi.fn(), resetPassword: vi.fn(), reports: vi.fn(), deleteReport: vi.fn(), bossReports: vi.fn(), deleteBossReport: vi.fn(), grantModerator: vi.fn(), revokeModerator: vi.fn(), actions: vi.fn(), alertChannels: vi.fn(), setAlertChannel: vi.fn(), resetAlertChannel: vi.fn(), duels: vi.fn(), duelDetails: vi.fn(), flags: vi.fn() },
+    admin: { block: vi.fn(), unblock: vi.fn(), unlinkDiscord: vi.fn(), deleteUser: vi.fn(), addCharacter: vi.fn(), deleteCharacter: vi.fn(), resetPassword: vi.fn(), reports: vi.fn(), deleteReport: vi.fn(), bossReports: vi.fn(), deleteBossReport: vi.fn(), grantModerator: vi.fn(), revokeModerator: vi.fn(), actions: vi.fn(), alertChannels: vi.fn(), setAlertChannel: vi.fn(), resetAlertChannel: vi.fn(), duels: vi.fn(), duelDetails: vi.fn(), flags: vi.fn(), missingLoot: vi.fn() },
   },
 }));
 
@@ -41,6 +41,7 @@ describe('PlayersPage', () => {
     vi.clearAllMocks();
     localStorage.clear(); // which sections are open is remembered
     vi.mocked(endpoints.admin.flags).mockResolvedValue({ days: 30, dead_click_pairs: 0, duel_pairs: 0 });
+    vi.mocked(endpoints.admin.missingLoot).mockResolvedValue([]);
     vi.mocked(endpoints.worlds).mockResolvedValue(['Monza', 'Secura']);
     vi.mocked(endpoints.admin.actions).mockResolvedValue([]);
     vi.mocked(endpoints.admin.duels).mockResolvedValue({ from: '', until: '', truncated: false, duels: [], pairs: [] });
@@ -58,6 +59,25 @@ describe('PlayersPage', () => {
     expect(screen.getByText('Old Druid (Secura)')).toBeInTheDocument();
     expect(screen.getByText('3 reports')).toBeInTheDocument();
     expect(screen.getByText('412 in bestiary')).toBeInTheDocument();
+  });
+
+  it('counts the players late with a loot screenshot, for admins only', async () => {
+    vi.mocked(endpoints.players).mockResolvedValue(players);
+    const player = { name: 'Anna', status: 'WAITING' as const, dm_failed: false, reminded: false, message_url: null };
+    const late = (id: string) => ({
+      id, boss: 'Dracola', server_name: 'Monza', reported_by: { characters: [], discord_name: 'Rival' },
+      loot: { open: false, asked_at: '2026-12-24T12:00:00Z', expires_at: '2026-12-26T12:00:00Z', players: [{ ...player, discord_user_id: '1' }] },
+    });
+    vi.mocked(endpoints.admin.missingLoot).mockResolvedValue([late('a'), late('b')]);
+    const { unmount } = renderPage();
+    expect(await screen.findByText('1 player')).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(endpoints.admin.missingLoot).mockClear();
+    renderPage(false);
+    await screen.findByText('lukasz@example.com');
+    expect(endpoints.admin.missingLoot).not.toHaveBeenCalled();
+    expect(screen.queryByText('Missing loot screenshots')).not.toBeInTheDocument();
   });
 
   it('filters by e-mail, Discord name or character', async () => {

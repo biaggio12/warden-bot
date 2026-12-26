@@ -4,7 +4,7 @@ namespace App\Dto;
 
 use Symfony\Component\Validator\Constraints as Assert;
 
-/** The players the bot could not send a private message to. */
+/** The players the bot could not send the private reminder to. */
 final readonly class LootUnreachableRequest
 {
     public function __construct(

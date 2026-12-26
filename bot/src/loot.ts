@@ -12,13 +12,14 @@ import {
 } from 'discord.js';
 import type { AlertChannels } from './alertChannels.js';
 import { ApiError, type ApiClient } from './api.js';
+import type { LootReminder } from './events.js';
 import {
   UPLOAD_FIELD,
   addScreenshotRow,
   lootChannelHeadline,
   lootPanel,
   lootReportMenu,
-  lootRequestMessage,
+  lootReminderMessage,
   screenshotCaption,
   screenshotForm,
   type LootId,
@@ -31,10 +32,13 @@ import { UserError } from './reportCommand.js';
 /** What Discord lets a bot upload to a server without boosts. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
+const NOT_PINGED = '⚠️ The bot could not post in the loot channel, so nobody was pinged. **Remind** messages the players in private.';
+
 /**
- * Loot screenshots of the bosses: the reporter asks, everyone who was on site gets a private
- * message, and the bot posts their pictures in the loot channel. The backend keeps who
- * still owes one; the pictures stay on Discord. Admins may remind the players for the reporter.
+ * Loot screenshots of the bosses: the reporter asks, everyone who was on site is pinged in
+ * the loot channel, and the bot posts their pictures there. Only a reminder is a private
+ * message. The backend keeps who still owes one; the pictures stay on Discord. Admins may
+ * remind the players for the reporter.
  */
 export class LootDesk {
   constructor(
@@ -67,9 +71,7 @@ export class LootDesk {
         await interaction.showModal(screenshotForm(spawnId));
       } else if (action === 'remind') {
         await interaction.deferUpdate();
-        const channel = await this.channelOf(await this.api.getLoot(spawnId));
-        const report = await this.api.remindAboutLoot(spawnId, interaction.user.id);
-        await interaction.editReply(lootPanel(await this.message(report, report.notify, channel, true), interaction.user.id));
+        await interaction.editReply(lootPanel(await this.remindMissing(spawnId, interaction.user.id), interaction.user.id));
       }
       return;
     }
@@ -85,7 +87,8 @@ export class LootDesk {
       const players = [...interaction.users.values()].filter((user) => !user.bot);
       if (players.length === 0) return;
       const report = await this.api.changeLootPlayers(spawnId, interaction.user.id, { add: Object.fromEntries(players.map((user) => [user.id, user.displayName])) });
-      await interaction.editReply(lootPanel(await this.message(report, report.notify, channel, false), interaction.user.id));
+      const pinged = report.notify.length === 0 || (await this.ping(report, report.notify, channel));
+      await interaction.editReply({ ...lootPanel(report, interaction.user.id), content: pinged ? '' : NOT_PINGED });
     }
   }
 
@@ -107,50 +110,76 @@ export class LootDesk {
     // Checked before anyone is asked for something there is no place for.
     const channel = await this.channelOf(before, interaction.guildId);
     let report: LootReport;
+    let pinged = true;
     try {
       const asked = await this.api.askForLoot(spawnId, interaction.user.id, channel.guild.id);
-      report = await this.message(asked, asked.notify, channel, false, true);
+      report = asked;
+      // Also when nobody clicked [On site]: whoever was there finds the button in the channel.
+      pinged = await this.ping(asked, asked.notify, channel);
     } catch (error) {
       if (!(error instanceof ApiError && error.problem?.code === 'already_asked')) throw error;
       report = await this.api.getLoot(spawnId);
     }
-    await interaction.editReply(lootPanel(report, interaction.user.id));
+    await interaction.editReply({ ...lootPanel(report, interaction.user.id), content: pinged ? '' : NOT_PINGED });
     if (onAlert) {
       await ignoreUnknownMessage(interaction.message.edit({ components: [addScreenshotRow(spawnId)] }), 'offer the loot form on');
     }
   }
 
+  /** Pings the players in the loot channel, with the button for their screenshots. False when that failed. */
+  private async ping(report: LootReport, players: string[], channel: TextChannel, reminder = false): Promise<boolean> {
+    const chunks = mentionChunks(lootChannelHeadline(report, reminder), players);
+    try {
+      for (const [i, content] of chunks.entries()) {
+        await channel.send({
+          content,
+          allowedMentions: { parse: [], users: chunkMentions(content, players).users },
+          components: i === chunks.length - 1 ? [addScreenshotRow(report.spawn_id)] : [],
+        });
+      }
+    } catch (error) {
+      console.warn(`[loot] Could not post in #${channel.name}:`, (error as Error).message);
+      return false;
+    }
+    console.info(`[loot] ${report.boss} @ ${report.server_name}: pinged ${players.length} player(s) in #${channel.name}`);
+    return true;
+  }
+
+  /** [Remind] on the website. A refusal (closed meanwhile, no channel) stays one, so it is not tried again. */
+  async onReminder({ spawn_id, requested_by_discord_user_id }: LootReminder): Promise<void> {
+    try {
+      await this.remindMissing(spawn_id, requested_by_discord_user_id);
+    } catch (error) {
+      if (!(error instanceof UserError || (error instanceof ApiError && error.status < 500))) throw error;
+      console.warn(`[loot] Could not remind about ${spawn_id} from the website:`, error.message);
+    }
+  }
+
+  private async remindMissing(spawnId: string, requestedBy: string): Promise<LootReport> {
+    // Checked before anyone counts as reminded.
+    const channel = await this.channelOf(await this.api.getLoot(spawnId));
+    const report = await this.api.remindAboutLoot(spawnId, requestedBy);
+    return this.remind(report, report.notify, channel);
+  }
+
   /**
-   * Messages the players in private, one after another. Those who cannot be reached are
-   * pinged in the loot channel instead; `announce` posts there even when all could be.
+   * Reminds the players in private, one after another. Those who cannot be reached are
+   * pinged in the loot channel once more.
    */
-  private async message(report: LootReport, players: string[], channel: TextChannel, reminder: boolean, announce = false): Promise<LootReport> {
+  private async remind(report: LootReport, players: string[], channel: TextChannel): Promise<LootReport> {
     const unreachable: string[] = [];
     for (const player of players) {
       try {
-        await this.client.users.send(player, lootRequestMessage(report, channel, reminder));
+        await this.client.users.send(player, lootReminderMessage(report, channel));
       } catch (error) {
         console.info(`[loot] Could not message ${player}:`, (error as Error).message);
         unreachable.push(player);
       }
     }
-    console.info(`[loot] ${report.boss} @ ${report.server_name}: ${reminder ? 'reminded' : 'asked'} ${players.length - unreachable.length} of ${players.length} player(s)`);
-
-    if (announce || unreachable.length > 0) {
-      const chunks = mentionChunks(lootChannelHeadline(report), unreachable);
-      try {
-        for (const [i, content] of chunks.entries()) {
-          await channel.send({
-            content,
-            allowedMentions: { parse: [], users: chunkMentions(content, unreachable).users },
-            components: i === chunks.length - 1 ? [addScreenshotRow(report.spawn_id)] : [],
-          });
-        }
-      } catch (error) {
-        console.warn(`[loot] Could not post in #${channel.name}:`, (error as Error).message);
-      }
-    }
-    return unreachable.length > 0 ? this.api.markLootUnreachable(report.spawn_id, unreachable) : report;
+    console.info(`[loot] ${report.boss} @ ${report.server_name}: reminded ${players.length - unreachable.length} of ${players.length} player(s) by DM`);
+    if (unreachable.length === 0) return report;
+    await this.ping(report, unreachable, channel, true);
+    return this.api.markLootUnreachable(report.spawn_id, unreachable);
   }
 
   /** The form came back: posts the pictures, then ticks the player off. */
@@ -169,6 +198,8 @@ export class LootDesk {
       content: screenshotCaption(report, player),
       files: files.map((file) => ({ attachment: file.url, name: file.name })),
       allowedMentions: { parse: [] },
+      // Like @silent: only the request itself should notify anyone.
+      flags: MessageFlags.SuppressNotifications,
     });
     let previous: { channel_id: string; message_id: string } | null;
     try {

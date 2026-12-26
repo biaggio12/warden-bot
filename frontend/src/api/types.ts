@@ -245,12 +245,7 @@ export interface HistoryEntry {
   on_site?: HistoryEntry['reported_by'][];
   on_my_way?: HistoryEntry['reported_by'][];
   /** Boss reports whose reporter asked for loot screenshots on Discord; only the reporter and admins get it. */
-  loot?: {
-    is_yours: boolean;
-    open: boolean;
-    expires_at: string;
-    players: { discord_user_id: string; name: string | null; status: 'WAITING' | 'SENT'; dm_failed: boolean; message_url: string | null }[];
-  };
+  loot?: LootList & { is_yours: boolean };
   created_at: string;
   expires_at: string;
 }
@@ -259,6 +254,22 @@ export interface HistoryPage {
   warden_spawns: HistoryEntry[];
   /** Pass as `before` for the next page; null on the last one. */
   next_before: string | null;
+}
+
+/** The loot screenshots of a boss: who was asked, and who sent theirs. */
+export interface LootList {
+  open: boolean;
+  expires_at: string;
+  players: { discord_user_id: string; name: string | null; status: 'WAITING' | 'SENT'; dm_failed: boolean; reminded: boolean; message_url: string | null }[];
+}
+
+/** A boss whose loot was asked for over 24 hours ago and is not complete; for admins. */
+export interface MissingLoot {
+  id: string;
+  boss: string;
+  server_name: string;
+  reported_by: HistoryEntry['reported_by'];
+  loot: LootList & { asked_at: string };
 }
 
 /** A duel as the staff see it (Players tab): real names, both scores. */

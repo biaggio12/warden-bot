@@ -112,6 +112,13 @@ export interface BossKilled {
   killed_by_name: string | null;
 }
 
+/** The reporter or an admin clicked [Remind] on the website. */
+export interface LootReminder {
+  spawn_id: string;
+  server_name: string;
+  requested_by_discord_user_id: string;
+}
+
 /** Staff deleted the report. */
 export type BossDeleted = BossExpired;
 
@@ -125,6 +132,7 @@ export type WardenEvent =
   | { event: 'boss.killed'; occurred_at: string; data: BossKilled }
   | { event: 'boss.expired'; occurred_at: string; data: BossExpired }
   | { event: 'boss.deleted'; occurred_at: string; data: BossDeleted }
+  | { event: 'boss.loot_reminder'; occurred_at: string; data: LootReminder }
   | { event: 'warden.spawned'; occurred_at: string; data: WardenSpawned }
   | { event: 'warden.expired'; occurred_at: string; data: WardenExpired }
   | { event: 'warden.killed'; occurred_at: string; data: WardenKilled }
@@ -326,6 +334,16 @@ export function parseEvent(raw: string): WardenEvent {
           server_name: expectString(data, 'server_name'),
           killed_by_discord_user_id: optionalString(data, 'killed_by_discord_user_id'),
           killed_by_name: optionalString(data, 'killed_by_name'),
+        },
+      };
+    case 'boss.loot_reminder':
+      return {
+        event: 'boss.loot_reminder',
+        occurred_at: occurredAt,
+        data: {
+          spawn_id: expectString(data, 'spawn_id'),
+          server_name: expectString(data, 'server_name'),
+          requested_by_discord_user_id: expectString(data, 'requested_by_discord_user_id'),
         },
       };
     case 'boss.expired':

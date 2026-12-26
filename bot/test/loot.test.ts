@@ -2,9 +2,10 @@ import { ChannelType, Collection, MessageFlags } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { AlertChannels } from '../src/alertChannels.js';
 import { ApiError, type ApiClient } from '../src/api.js';
+import { parseEvent } from '../src/events.js';
 import { InteractionHandler } from '../src/interactions.js';
 import { LootDesk } from '../src/loot.js';
-import { lootPanel, lootReportMenu, lootRequestMessage, parseLootId, type LootPlayer, type LootReport } from '../src/lootMessages.js';
+import { lootPanel, lootReminderMessage, lootReportMenu, parseLootId, type LootPlayer, type LootReport } from '../src/lootMessages.js';
 import { MonsterCatalog } from '../src/monsterCatalog.js';
 
 const ID = '0197a000-0000-7000-8000-000000000001';
@@ -46,14 +47,14 @@ function setup({ channelName = 'loot-monza', allowed = true } = {}) {
     getLootReports: vi.fn(async () => [report()]),
     askForLoot: vi.fn(async () => ({ ...asked, notify: [ANNA, BOB] })),
     changeLootPlayers: vi.fn(async () => ({ ...asked, notify: [BOB] })),
-    remindAboutLoot: vi.fn(async () => ({ ...asked, notify: [ANNA] })),
+    remindAboutLoot: vi.fn(async () => ({ ...asked, notify: [ANNA] as string[] })),
     markLootUnreachable: vi.fn(async () => report([player(ANNA), player(BOB, { dm_failed: true })])),
     saveLootScreenshot: vi.fn(async (): Promise<{ previous: { channel_id: string; message_id: string } | null }> => ({ previous: null })),
   };
   const asApi = api as unknown as ApiClient;
   const desk = new LootDesk(client as never, asApi, new AlertChannels(async () => [], 'loot-'));
   const handler = new InteractionHandler(asApi, new MonsterCatalog(asApi), 'http://web', 'wardens-', undefined, undefined, null, null, desk);
-  return { channel, client, api, handler };
+  return { channel, client, api, handler, desk };
 }
 
 const interaction = (over: Record<string, unknown>) => {
@@ -89,34 +90,47 @@ const describePanel = (message: any) => message.embeds[0].toJSON().description a
 const idsOf = (message: any): string[] => message.components.flatMap((row: any) => row.toJSON().components.map((c: any) => c.custom_id));
 
 describe('asking for loot', () => {
-  it('messages everyone on site and announces it in the loot channel', async () => {
+  it('pings everyone on site in the loot channel, without private messages', async () => {
     const { handler, client, channel, api } = setup();
     const i = button('lask');
     await handler.handle(i);
 
     expect(api.askForLoot).toHaveBeenCalledWith(ID, REPORTER, 'g1');
-    expect(client.users.send.mock.calls.map(([id]) => id)).toEqual([ANNA, BOB]);
-    const dm = client.users.send.mock.calls[0]![1];
-    expect(dm.content).toContain('It will be posted in <#c1> on **Guild**');
-    expect(idsOf(dm)).toEqual([`lshot|${ID}`]);
+    expect(client.users.send).not.toHaveBeenCalled();
     expect(channel.send).toHaveBeenCalledTimes(1);
-    expect(channel.send.mock.calls[0][0].allowedMentions).toEqual({ parse: [], users: [] });
+    const ping = channel.send.mock.calls[0][0];
+    expect(ping.content).toContain(`<@${ANNA}> <@${BOB}>`);
+    expect(ping.allowedMentions).toEqual({ parse: [], users: [ANNA, BOB] });
+    expect(idsOf(ping)).toEqual([`lshot|${ID}`]);
+    expect(ping.flags).toBeUndefined();
     expect(describePanel(lastReply(i))).toContain('**0/2** sent');
     expect(idsOf(i.message.edit.mock.calls[0][0])).toEqual([`lshot|${ID}`]);
   });
 
-  it('pings players with closed DMs in the loot channel', async () => {
+  it('tells the reporter when the channel could not be posted in', async () => {
+    const { handler, channel } = setup();
+    channel.send.mockRejectedValue(new Error('Missing Access'));
+    const i = button('lask');
+    await handler.handle(i);
+
+    expect(lastReply(i).content).toContain('nobody was pinged');
+    expect(idsOf(lastReply(i))).toContain(`lremind|${ID}`);
+  });
+
+  it('pings players in the loot channel when the reminder cannot be delivered', async () => {
     const { handler, client, channel, api } = setup();
+    api.getLoot.mockResolvedValue(report([player(ANNA), player(BOB)]));
+    api.remindAboutLoot.mockResolvedValue({ ...report([player(ANNA), player(BOB)]), notify: [ANNA, BOB] });
     client.users.send.mockImplementation(async (id) => {
       if (id === BOB) throw new Error('Cannot send messages to this user');
     });
-    const i = button('lask');
+    const i = button('lremind');
     await handler.handle(i);
 
     expect(api.markLootUnreachable).toHaveBeenCalledWith(ID, [BOB]);
     expect(channel.send.mock.calls[0][0].content).toContain(`<@${BOB}>`);
     expect(channel.send.mock.calls[0][0].allowedMentions).toEqual({ parse: [], users: [BOB] });
-    expect(describePanel(lastReply(i))).toContain('DMs closed');
+    expect(describePanel(lastReply(i))).toContain('reminder DM not delivered');
   });
 
   it('is only for the reporter', async () => {
@@ -176,7 +190,11 @@ describe('the reporter’s list', () => {
     const { handler, client, channel, api } = setup();
     api.getLoot.mockResolvedValue(report([player(ANNA)]));
     await handler.handle(button('lremind'));
-    expect(client.users.send.mock.calls[0]![1].content).toContain('Reminder');
+    const dm = client.users.send.mock.calls[0]![1];
+    expect(dm.content).toContain('Reminder');
+    expect(dm.content).toContain('It will be posted in <#c1> on **Guild**');
+    expect(idsOf(dm)).toEqual([`lshot|${ID}`]);
+    expect(channel.send).not.toHaveBeenCalled();
 
     const users = new Collection<string, unknown>([
       [BOB, { id: BOB, displayName: 'Bob', bot: false }],
@@ -184,12 +202,12 @@ describe('the reporter’s list', () => {
     ]);
     await handler.handle(interaction({ isUserSelectMenu: () => true, customId: `lplus|${ID}`, users }));
     expect(api.changeLootPlayers).toHaveBeenLastCalledWith(ID, REPORTER, { add: { [BOB]: 'Bob' } });
-    expect(client.users.send.mock.calls[1]![0]).toBe(BOB);
-    expect(channel.send).not.toHaveBeenCalled();
+    expect(channel.send.mock.calls[0][0].allowedMentions).toEqual({ parse: [], users: [BOB] });
 
     await handler.handle(interaction({ isStringSelectMenu: () => true, customId: `lminus|${ID}`, values: [BOB] }));
     expect(api.changeLootPlayers).toHaveBeenLastCalledWith(ID, REPORTER, { remove: [BOB] });
-    expect(client.users.send).toHaveBeenCalledTimes(2);
+    expect(client.users.send).toHaveBeenCalledTimes(1);
+    expect(channel.send).toHaveBeenCalledTimes(1);
   });
 
   it('stays within Discord’s limits with a full list', () => {
@@ -220,8 +238,23 @@ describe('the reporter’s list', () => {
     expect(idsOf(lastReply(remind))).toEqual([`lremind|${ID}`]);
   });
 
+  it('reminds from the website, and gives up only when refused', async () => {
+    const { desk, client, api } = setup();
+    const event = { spawn_id: ID, server_name: 'Monza', requested_by_discord_user_id: REPORTER };
+    api.getLoot.mockResolvedValue(report([player(ANNA)]));
+    await desk.onReminder(event);
+    expect(api.remindAboutLoot).toHaveBeenCalledWith(ID, REPORTER);
+    expect(client.users.send.mock.calls.map(([id]) => id)).toEqual([ANNA]);
+
+    api.remindAboutLoot.mockRejectedValueOnce(new ApiError(409, { detail: 'over' }));
+    await expect(desk.onReminder(event)).resolves.toBeUndefined();
+    api.remindAboutLoot.mockRejectedValueOnce(new ApiError(503, null));
+    await expect(desk.onReminder(event)).rejects.toThrow('HTTP 503'); // delivered again by the queue
+    expect(parseEvent(JSON.stringify({ event: 'boss.loot_reminder', data: event })).data).toEqual(event);
+  });
+
   it('does not name a reporter without Discord', () => {
-    const message = (reporter: string | null) => lootRequestMessage(report([], { reported_by_discord_user_id: reporter }), { id: 'c1', guild: { name: 'Guild' } }, true).content;
+    const message = (reporter: string | null) => lootReminderMessage(report([], { reported_by_discord_user_id: reporter }), { id: 'c1', guild: { name: 'Guild' } }).content;
     expect(message(REPORTER)).toContain(`\n<@${REPORTER}>, who reported the boss, is asking.`);
     expect(message(null)).toContain('\nThe player who reported the boss is asking.');
   });
@@ -265,6 +298,7 @@ describe('a player’s screenshot', () => {
     expect(sent.content).toContain('Loot of **An\\_na**');
     expect(sent.files).toEqual([{ attachment: 'http://cdn/a.png', name: 'a.png' }]);
     expect(sent.allowedMentions).toEqual({ parse: [] });
+    expect(sent.flags).toBe(MessageFlags.SuppressNotifications);
     expect(api.saveLootScreenshot).toHaveBeenCalledWith(ID, { id: ANNA, name: 'An_na' }, { channelId: 'c1', id: 'm9' });
     expect(channel.messages.delete).toHaveBeenCalledWith('old');
     expect(lastReply(i)).toContain('http://posted');

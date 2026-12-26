@@ -11,6 +11,7 @@ use App\Http\Json;
 use App\Http\Problem;
 use App\Message\BossKilledEvent;
 use App\Message\BossSpawnedEvent;
+use App\Message\LootReminderEvent;
 use App\Repository\BossRepository;
 use App\Repository\BossSpawnRepository;
 use App\Repository\LootRequestRepository;
@@ -188,6 +189,34 @@ final class BossSpawnController extends AbstractController
         ]);
 
         return $this->json($this->view($spawn));
+    }
+
+    /**
+     * The reporter, or an admin for them, reminds the players whose loot screenshots are
+     * missing, like [Remind] in /loot. The bot sends the messages and marks the players, so nothing changes here yet.
+     */
+    #[Route('/{id}/loot/remind', name: 'api_boss_spawns_loot_remind', methods: ['POST'])]
+    public function remindAboutLoot(string $id, #[CurrentUser] User $user, LootRequestRepository $requests, AdminPolicy $admins): JsonResponse
+    {
+        $spawn = $this->spawns->findByIdString($id) ?? throw $this->createNotFoundException('Report not found.');
+        $discordUserId = $user->getDiscordUserId();
+        if (null === $discordUserId || ($spawn->getReportedBy() !== $user && !$admins->isAdmin($user))) {
+            return Problem::response(403, 'Only the player who reported this boss or an admin can remind the others.');
+        }
+        $request = $requests->find($spawn->getId());
+        if (null === $request) {
+            return Problem::response(404, 'Nobody has asked for this loot.');
+        }
+        if (!$request->isOpen($this->clock->now())) {
+            return Problem::response(409, 'The time for these screenshots is over.');
+        }
+        $players = \count($request->toRemind());
+        if (0 === $players) {
+            return Problem::response(409, 'Everyone has already been reminded.');
+        }
+        $this->bus->dispatch(new LootReminderEvent($spawn->getId()->toRfc4122(), $spawn->getServerName(), $discordUserId));
+
+        return $this->json(['players' => $players], 202);
     }
 
     /** @return array<string, mixed> */

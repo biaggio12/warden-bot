@@ -7,6 +7,7 @@ use App\Entity\BossSpawn;
 use App\Entity\BossSpawnPresence;
 use App\Entity\LootRequest;
 use App\Entity\User;
+use App\Message\LootReminderEvent;
 use App\Security\AdminPolicy;
 
 final class BossLootApiTest extends ApiTestCase
@@ -195,16 +196,81 @@ final class BossLootApiTest extends ApiTestCase
         self::assertSame([], $list(self::CARL), 'a blocked admin');
     }
 
+    public function testTheReporterRemindsFromTheWebsite(): void
+    {
+        $this->client->disableReboot();
+        $id = $this->deadBoss();
+        $reporter = $this->tokenFor($this->em->find(User::class, $this->reporter->getId()));
+        $other = $this->tokenFor($this->createUser('other@example.com', self::ANNA));
+        $remind = fn (string $token): array => $this->requestJson('POST', "/api/v1/boss-spawns/$id/loot/remind", token: $token);
+        $sent = static fn (): array => array_map(static fn ($e): object => $e->getMessage(), static::getContainer()->get('messenger.transport.discord_events')->getSent());
+
+        $remind($reporter);
+        self::assertResponseStatusCodeSame(404, 'nobody asked');
+        $this->ask($id);
+        $remind($other);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame([], $sent());
+
+        self::assertSame(['players' => 2], $remind($reporter));
+        self::assertResponseStatusCodeSame(202);
+        self::assertEquals([new LootReminderEvent($id, 'Monza', self::REPORTER)], $sent());
+
+        self::assertSame([self::ANNA, self::BOB], $this->post($id, 'remind', ['discord_user_id' => self::REPORTER])['notify'], 'left to the bot');
+        $remind($reporter);
+        self::assertResponseStatusCodeSame(409, 'everyone was reminded');
+        self::assertSame([], $sent(), 'each request starts with an empty transport');
+    }
+
     public function testAnAdminSeesTheListOfOthers(): void
     {
         $this->client->disableReboot();
         static::getContainer()->set(AdminPolicy::class, new AdminPolicy(self::CARL));
-        $this->ask($this->deadBoss());
+        $id = $this->deadBoss();
+        $this->ask($id);
         $admin = $this->tokenFor($this->createUser('admin@example.com', self::CARL));
 
         $loot = $this->requestJson('GET', '/api/v1/boss-spawns/history', token: $admin)['boss_spawns'][0]['loot'];
         self::assertCount(2, $loot['players']);
         self::assertFalse($loot['is_yours']);
+
+        $this->requestJson('POST', "/api/v1/boss-spawns/$id/loot/remind", token: $admin);
+        self::assertResponseStatusCodeSame(202);
+        self::assertEquals(new LootReminderEvent($id, 'Monza', self::CARL), static::getContainer()->get('messenger.transport.discord_events')->getSent()[0]->getMessage());
+    }
+
+    public function testAdminsSeeWhoIsLateAfterADay(): void
+    {
+        $this->client->disableReboot();
+        static::getContainer()->set(AdminPolicy::class, new AdminPolicy(self::CARL));
+        $asked = function (string $when, bool $sent = false): string {
+            $id = $this->boss($when);
+            $request = new LootRequest($this->em->find(BossSpawn::class, $id), self::GUILD, new \DateTimeImmutable($when));
+            $request->add(self::ANNA, 'Anna');
+            if ($sent) {
+                $request->submit(self::ANNA, 'Anna', '80000', '9000001');
+            }
+            $this->em->persist($request);
+            $this->em->flush();
+
+            return $id;
+        };
+        $asked('-23 hours');
+        $open = $asked('-25 hours');
+        $asked('-26 hours', true);
+        $closed = $asked('-3 days');
+        $asked('-8 days');
+        $admin = $this->tokenFor($this->createUser('admin@example.com', self::CARL));
+        $other = $this->tokenFor($this->createUser('other@example.com'));
+
+        $reports = $this->requestJson('GET', '/api/v1/admin/missing-loot', token: $admin)['reports'];
+        self::assertResponseIsSuccessful();
+        self::assertSame([$open, $closed], array_column($reports, 'id'));
+        self::assertSame([true, false], array_column(array_column($reports, 'loot'), 'open'));
+        self::assertSame('Anna', $reports[0]['loot']['players'][0]['name']);
+
+        $this->requestJson('GET', '/api/v1/admin/missing-loot', token: $other);
+        self::assertResponseStatusCodeSame(403);
     }
 
     public function testTheLootChannelIsChosenOnItsOwn(): void

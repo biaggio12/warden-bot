@@ -20,7 +20,7 @@ export interface LootPlayer {
   discord_user_id: string;
   name: string | null;
   status: 'WAITING' | 'SENT';
-  /** The bot could not send them a private message. */
+  /** The bot could not send them the private reminder. */
   dm_failed: boolean;
   reminded: boolean;
   message_url: string | null;
@@ -94,21 +94,20 @@ export function screenshotForm(spawnId: string): ModalBuilder {
 
 const titleOf = (report: LootReport) => `**${escapeMarkdown(report.boss)}** · ${escapeMarkdown(report.server_name)}`;
 
-/** The private message to a player. It says where the picture goes: that channel is public. */
-export function lootRequestMessage(report: LootReport, channel: { id: string; guild: { name: string } }, reminder: boolean): BaseMessageOptions {
-  const ask = reminder ? '⏰ Reminder: a screenshot of your loot is still missing' : '📸 Please add a screenshot of your loot';
+/** The private reminder to a player. It says where the picture goes: that channel is public. */
+export function lootReminderMessage(report: LootReport, channel: { id: string; guild: { name: string } }): BaseMessageOptions {
   const until = report.loot ? ` You can add it until ${time(new Date(report.loot.expires_at), TimestampStyles.ShortDateTime)}.` : '';
   return {
     content:
-      `${ask}: ${titleOf(report)}, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}.\n` +
+      `⏰ Reminder: a screenshot of your loot is still missing: ${titleOf(report)}, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}.\n` +
       `${report.reported_by_discord_user_id ? `<@${report.reported_by_discord_user_id}>, who reported the boss,` : 'The player who reported the boss'} is asking. It will be posted in <#${channel.id}> on **${escapeMarkdown(channel.guild.name)}**.${until}`,
     components: [addScreenshotRow(report.spawn_id)],
   };
 }
 
-/** The headline in the loot channel, for the players with closed DMs and those nobody listed. */
-export function lootChannelHeadline(report: LootReport): string {
-  return `📸 Loot wanted: ${titleOf(report)}, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}. Were you there? Add your screenshot.`;
+/** The headline in the loot channel, before the pings; also for those nobody listed. */
+export function lootChannelHeadline(report: LootReport, reminder = false): string {
+  return `${reminder ? '⏰ Reminder, loot still wanted' : '📸 Loot wanted'}: ${titleOf(report)}, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}. Were you there? Add your screenshot.`;
 }
 
 /** The text above a player's pictures. */
@@ -134,7 +133,7 @@ export function lootPanel(report: LootReport, viewerId: string): BaseMessageOpti
     embed.setDescription(
       report.active
         ? 'The boss is still alive. Mark it as dead first, then ask for the loot.'
-        : 'You have not asked for screenshots yet. The bot will message everyone who clicked **On site**.',
+        : 'You have not asked for screenshots yet. The bot will ping everyone who clicked **On site** in the loot channel.',
     );
     return { content: '', embeds: [embed], components: report.active ? [] : [askForLootRow(report.spawn_id)] };
   }
@@ -142,7 +141,7 @@ export function lootPanel(report: LootReport, viewerId: string): BaseMessageOpti
   const of = (status: LootPlayer['status']) => loot.players.filter((p) => p.status === status);
   const missing = of('WAITING');
   const lines = [
-    ...missing.map((p) => `⏳ <@${p.discord_user_id}>${p.dm_failed ? ' (DMs closed, pinged in the loot channel)' : ''}${p.reminded ? ' (reminded)' : ''}`),
+    ...missing.map((p) => `⏳ <@${p.discord_user_id}>${p.dm_failed ? ' (reminder DM not delivered)' : p.reminded ? ' (reminded by DM)' : ''}`),
     ...of('SENT').map((p) => `✅ <@${p.discord_user_id}>${p.message_url ? ` ([screenshot](${p.message_url}))` : ''}`),
   ];
   const shown: string[] = [];

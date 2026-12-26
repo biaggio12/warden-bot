@@ -78,11 +78,12 @@ async function main(): Promise<void> {
     presence: bossPresence,
   });
 
+  let loot: LootDesk | null = null;
   if (client) {
     const maintenance = new MaintenanceCommand(config.adminDiscordIds, (message) => notifier.broadcast(message, 'maintenance'));
     const bossCommand = new BossCommand(api, catalog, bossChannels, bossPresence);
     const bossMentions = new BossMentions(api, catalog, bossCommand.bosses, bossChannels, config.frontendUrl);
-    const loot = new LootDesk(client, api, new AlertChannels(() => api.getLootChannels(), config.lootChannelPrefix));
+    loot = new LootDesk(client, api, new AlertChannels(() => api.getLootChannels(), config.lootChannelPrefix));
     const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance, bossCommand, loot);
     if (config.adminDiscordIds.length === 0) {
       console.warn('[maintenance] ADMIN_DISCORD_IDS is empty: nobody can use /maintenance');
@@ -121,6 +122,8 @@ async function main(): Promise<void> {
       await bossNotifier.onExpired(event.data);
     } else if (event.event === 'boss.deleted') {
       await bossNotifier.onDeleted(event.data);
+    } else if (event.event === 'boss.loot_reminder') {
+      await loot?.onReminder(event.data);
     } else if (event.event === 'warden.spawned') {
       await notifier.onSpawned(event.data);
     } else if (event.event === 'warden.killed') {

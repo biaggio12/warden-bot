@@ -8,6 +8,7 @@ use App\Message\BossKilledEvent;
 use App\Message\BossSpawnedEvent;
 use App\Message\BotBackOnlineEvent;
 use App\Message\BotMaintenanceEvent;
+use App\Message\LootReminderEvent;
 use App\Message\WardenDeletedEvent;
 use App\Message\WardenExpiredEvent;
 use App\Message\WardenKilledEvent;
@@ -122,6 +123,7 @@ final class JsonEventSerializerTest extends TestCase
             'boss.killed' => new BossKilledEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Monza', null, null),
             'boss.expired' => new BossExpiredEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Monza'),
             'boss.deleted' => new BossDeletedEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Monza'),
+            'boss.loot_reminder' => new LootReminderEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Monza', '123456789012345678'),
         ];
         foreach ($events as $type => $event) {
             $encoded = $serializer->encode(new Envelope($event));
