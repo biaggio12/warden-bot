@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { endpoints } from '../api/endpoints';
 import type { AlertKind, AdminActionEntry, Player, PlayerReports } from '../api/types';
 import AlertChannelsSection from '../components/AlertChannelsSection';
+import BossRolesSection from '../components/BossRolesSection';
 import BotMaintenanceSection from '../components/BotMaintenanceSection';
 import DeadClicksSection from '../components/DeadClicksSection';
 import DuelReviewSection from '../components/DuelReviewSection';
@@ -33,8 +34,8 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
   const players = useAsync(endpoints.players, []);
   const history = useAsync(endpoints.admin.actions, []);
   const flags = useAsync(endpoints.admin.flags, []);
-  const missingLoot = useAsync(() => (isAdmin ? endpoints.admin.missingLoot() : Promise.resolve([])), [isAdmin]);
-  const latePlayers = new Set(missingLoot.data?.flatMap((r) => r.loot.players.filter((p) => p.status === 'WAITING').map((p) => p.discord_user_id))).size;
+  const missingLoot = useAsync(() => (isAdmin ? endpoints.admin.missingLoot() : Promise.resolve(null)), [isAdmin]);
+  const latePlayers = new Set(missingLoot.data?.reports.flatMap((r) => r.loot.players.filter((p) => p.status === 'WAITING').map((p) => p.discord_user_id))).size;
   const [query, setQuery] = useState('');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [sort, setSort] = useState<'newest' | 'reports'>('newest');
@@ -139,7 +140,13 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
       {isAdmin && (
         <CollapsibleSection id="missing-loot" title="Missing loot screenshots" summary={latePlayers ? plural(latePlayers, 'player') : undefined}>
           {missingLoot.error && <p className="panel p-4 text-hp">{missingLoot.error.message}</p>}
-          {missingLoot.data && <MissingLootSection reports={missingLoot.data} />}
+          {missingLoot.data && <MissingLootSection
+              state={missingLoot.data}
+              onChange={(state) => {
+                missingLoot.setData(state);
+                history.reload();
+              }}
+            />}
         </CollapsibleSection>
       )}
 
@@ -158,6 +165,17 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
       {isAdmin && (
         <CollapsibleSection id="loot-channels" title="Discord loot channels">
           <AlertChannelsSection kind="loot" onChange={history.reload} />
+        </CollapsibleSection>
+      )}
+
+      {isAdmin && (
+        <CollapsibleSection id="boss-roles" title="Discord boss roles">
+          <BossRolesSection
+            onChange={() => {
+              missingLoot.reload();
+              history.reload();
+            }}
+          />
         </CollapsibleSection>
       )}
 
@@ -239,6 +257,10 @@ const ACTION_LABELS: Record<AdminActionEntry['action'], string> = {
   delete_report: 'deleted a report of',
   set_alert_channel: 'chose an alert channel on',
   reset_alert_channel: 'went back to the named alert channel on',
+  set_boss_role: 'chose a boss role on',
+  take_boss_role: 'took the boss role of',
+  return_boss_role: 'gave the boss role back to',
+  excuse_loot: 'excused the missing loot screenshot of',
   bot_maintenance: 'posted the bot maintenance notice on',
   bot_back_online: 'posted that the bot is back on',
 };

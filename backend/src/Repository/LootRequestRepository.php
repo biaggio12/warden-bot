@@ -2,6 +2,7 @@
 
 namespace App\Repository;
 
+use App\Entity\BossRoleBan;
 use App\Entity\BossSpawn;
 use App\Entity\LootRequest;
 use App\Entity\User;
@@ -41,6 +42,57 @@ class LootRequestRepository extends ServiceEntityRepository
         }
 
         return $qb->getQuery()->getResult();
+    }
+
+    /** @return list<LootRequest> open ones asked before `$askedBefore` whose automatic reminder is due */
+    public function findToRemind(\DateTimeImmutable $askedBefore, \DateTimeImmutable $now): array
+    {
+        $requests = $this->createQueryBuilder('l')
+            ->addSelect('s')
+            ->join('l.spawn', 's')
+            ->where('l.askedAt <= :before AND l.expiresAt > :now AND l.reminderQueuedAt IS NULL')
+            ->setParameter('before', $askedBefore)
+            ->setParameter('now', $now)
+            ->getQuery()
+            ->getResult();
+
+        return array_values(array_filter($requests, static fn (LootRequest $r): bool => [] !== $r->toRemind()));
+    }
+
+    /** @return list<LootRequest> those that ended in between with someone's screenshot missing */
+    public function findEndedIncomplete(\DateTimeImmutable $since, \DateTimeImmutable $until): array
+    {
+        $requests = $this->createQueryBuilder('l')
+            ->addSelect('s', 'b')
+            ->join('l.spawn', 's')
+            ->join('s.boss', 'b')
+            ->where('l.expiresAt > :since AND l.expiresAt <= :until')
+            ->setParameter('since', $since)
+            ->setParameter('until', $until)
+            ->orderBy('l.expiresAt')
+            ->getQuery()
+            ->getResult();
+
+        return array_values(array_filter($requests, static fn (LootRequest $r): bool => $r->isIncomplete()));
+    }
+
+    /** @return list<LootRequest> over, and still missing the banned player's screenshot; newest first */
+    public function findOwed(BossRoleBan $ban, \DateTimeImmutable $now): array
+    {
+        $requests = $this->createQueryBuilder('l')
+            ->addSelect('s', 'b')
+            ->join('l.spawn', 's')
+            ->join('s.boss', 'b')
+            ->where('l.guildId = :guild AND s.serverName = :world AND l.expiresAt <= :now AND l.askedAt >= :since')
+            ->setParameter('guild', $ban->getGuildId())
+            ->setParameter('world', $ban->getServerName())
+            ->setParameter('now', $now)
+            ->setParameter('since', $ban->owesSince())
+            ->orderBy('l.askedAt', 'DESC')
+            ->getQuery()
+            ->getResult();
+
+        return array_values(array_filter($requests, static fn (LootRequest $r): bool => $r->isWaitingFor($ban->getDiscordUserId())));
     }
 
     /** @return list<LootRequest> newest first */

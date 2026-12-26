@@ -3,19 +3,24 @@
 namespace App\Controller;
 
 use App\Dto\LootActorRequest;
+use App\Dto\LootDeclineRequest;
 use App\Dto\LootPlayersRequest;
 use App\Dto\LootScreenshotRequest;
 use App\Dto\LootUnreachableRequest;
 use App\Entity\BossSpawn;
 use App\Entity\LootRequest;
 use App\Entity\User;
+use App\Enum\LootStatus;
+use App\Http\DateWindow;
 use App\Http\Json;
 use App\Http\Problem;
+use App\Repository\BossRoleRepository;
 use App\Repository\BossSpawnPresenceRepository;
 use App\Repository\BossSpawnRepository;
 use App\Repository\LootRequestRepository;
 use App\Repository\UserRepository;
 use App\Security\AdminPolicy;
+use App\Service\BossRoleKeeper;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
@@ -40,6 +45,8 @@ final class InternalLootController extends AbstractController
         private readonly EntityManagerInterface $em,
         private readonly ClockInterface $clock,
         private readonly AdminPolicy $admins,
+        private readonly BossRoleRepository $roles,
+        private readonly BossRoleKeeper $keeper,
     ) {
     }
 
@@ -79,6 +86,21 @@ final class InternalLootController extends AbstractController
         }
 
         return $reports;
+    }
+
+    /** For the admins' daily message: the requests that ended in this time with a screenshot missing. */
+    #[Route('/ended', name: 'api_internal_loot_ended', methods: ['GET'])]
+    public function ended(#[MapQueryParameter] string $since, #[MapQueryParameter] string $until): JsonResponse
+    {
+        $window = DateWindow::parse($since, $until);
+        if ($window instanceof JsonResponse || null === $window->from || null === $window->until) {
+            return $window instanceof JsonResponse ? $window : Problem::response(400, 'since and until are required.');
+        }
+
+        return $this->json(['reports' => array_map(
+            fn (LootRequest $r): array => $this->view($r->getSpawn(), $r),
+            $this->requests->findEndedIncomplete($window->from, $window->until),
+        )]);
     }
 
     #[Route('/{id}', name: 'api_internal_loot_get', methods: ['GET'])]
@@ -168,6 +190,22 @@ final class InternalLootController extends AbstractController
             ?? $this->change($spawn, static fn (LootRequest $request): array => ['notify' => $request->remind()]);
     }
 
+    /** The automatic reminder (FollowUpLoot): nobody clicked anything. */
+    #[Route('/{id}/auto-remind', name: 'api_internal_loot_auto_remind', methods: ['POST'])]
+    public function autoRemind(string $id): JsonResponse
+    {
+        return $this->change($this->spawn($id), static fn (LootRequest $request): array => ['notify' => $request->remind()]);
+    }
+
+    /** A player has no screenshot to add: no loot, or they were not there. */
+    #[Route('/{id}/decline', name: 'api_internal_loot_decline', methods: ['POST'])]
+    public function decline(string $id, #[MapRequestPayload] LootDeclineRequest $payload): JsonResponse
+    {
+        return $this->change($this->spawn($id), static fn (LootRequest $request): array|JsonResponse => $request->decline((string) $payload->discordUserId, LootStatus::from((string) $payload->answer))
+            ? []
+            : Problem::response(409, 'Nobody is waiting for your screenshot of this boss.'));
+    }
+
     #[Route('/{id}/unreachable', name: 'api_internal_loot_unreachable', methods: ['POST'])]
     public function unreachable(string $id, #[MapRequestPayload] LootUnreachableRequest $payload): JsonResponse
     {
@@ -182,28 +220,37 @@ final class InternalLootController extends AbstractController
     #[Route('/{id}/screenshots', name: 'api_internal_loot_screenshots', methods: ['POST'])]
     public function screenshot(string $id, #[MapRequestPayload] LootScreenshotRequest $payload): JsonResponse
     {
-        return $this->change($this->spawn($id), static function (LootRequest $request) use ($payload): array|JsonResponse {
+        $spawn = $this->spawn($id);
+        $response = $this->change($spawn, static function (LootRequest $request) use ($payload): array|JsonResponse {
             if (!$request->hasRoomFor((string) $payload->discordUserId)) {
                 return Problem::response(409, 'The list of players for this loot is full.');
             }
 
             return ['previous' => $request->submit((string) $payload->discordUserId, $payload->name, (string) $payload->channelId, (string) $payload->messageId)];
-        });
+        }, (string) $payload->discordUserId);
+        // A late one may have been all that kept the player's boss role away.
+        $request = $this->requests->find($spawn->getId());
+        if ($response->isSuccessful() && null !== $request) {
+            $this->keeper->settle($request->getGuildId(), $spawn->getServerName(), (string) $payload->discordUserId);
+        }
+
+        return $response;
     }
 
     /**
      * Applies a change to the open request, one at a time.
      *
      * @param callable(LootRequest): (array<string, mixed>|JsonResponse) $change what to add to the answer, or a refusal
+     * @param ?string                                                    $debtor who may do so later too, while their screenshot is missing
      */
-    private function change(BossSpawn $spawn, callable $change): JsonResponse
+    private function change(BossSpawn $spawn, callable $change, ?string $debtor = null): JsonResponse
     {
-        return $this->em->wrapInTransaction(function () use ($spawn, $change): JsonResponse {
+        return $this->em->wrapInTransaction(function () use ($spawn, $change, $debtor): JsonResponse {
             $request = $this->requests->findLocked($spawn);
             if (null === $request) {
                 return Problem::response(404, 'Nobody has asked for this loot.');
             }
-            if (!$request->isOpen($this->clock->now())) {
+            if (!$request->isOpen($this->clock->now()) && (null === $debtor || !$request->isWaitingFor($debtor))) {
                 return Problem::response(409, 'The time for these screenshots is over.');
             }
             $result = $change($request);
@@ -253,6 +300,8 @@ final class InternalLootController extends AbstractController
             'reported_by_discord_user_id' => $spawn->getReportedBy()?->getDiscordUserId(),
             'killed_at' => Json::date($spawn->getKilledAt() ?? $spawn->getCreatedAt()),
             'active' => $spawn->isActive($this->clock->now()),
+            // Admins may take this world's boss role over a missing screenshot.
+            'role_at_stake' => null !== $request && null !== $this->roles->of($request->getGuildId(), $spawn->getServerName()),
             'loot' => null === $request ? null : Json::loot($request, $this->clock->now()),
         ];
     }

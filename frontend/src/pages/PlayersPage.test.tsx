@@ -41,7 +41,7 @@ describe('PlayersPage', () => {
     vi.clearAllMocks();
     localStorage.clear(); // which sections are open is remembered
     vi.mocked(endpoints.admin.flags).mockResolvedValue({ days: 30, dead_click_pairs: 0, duel_pairs: 0 });
-    vi.mocked(endpoints.admin.missingLoot).mockResolvedValue([]);
+    vi.mocked(endpoints.admin.missingLoot).mockResolvedValue({ reports: [], taken_roles: [], players: [] });
     vi.mocked(endpoints.worlds).mockResolvedValue(['Monza', 'Secura']);
     vi.mocked(endpoints.admin.actions).mockResolvedValue([]);
     vi.mocked(endpoints.admin.duels).mockResolvedValue({ from: '', until: '', truncated: false, duels: [], pairs: [] });
@@ -65,10 +65,10 @@ describe('PlayersPage', () => {
     vi.mocked(endpoints.players).mockResolvedValue(players);
     const player = { name: 'Anna', status: 'WAITING' as const, dm_failed: false, reminded: false, message_url: null };
     const late = (id: string) => ({
-      id, boss: 'Dracola', server_name: 'Monza', reported_by: { characters: [], discord_name: 'Rival' },
-      loot: { open: false, asked_at: '2026-12-24T12:00:00Z', expires_at: '2026-12-26T12:00:00Z', players: [{ ...player, discord_user_id: '1' }] },
+      id, boss: 'Dracola', server_name: 'Monza', reported_by: { characters: [], discord_name: 'Rival' }, has_role: false,
+      loot: { guild_id: 'g1', open: false, asked_at: '2026-12-24T12:00:00Z', expires_at: '2026-12-26T12:00:00Z', players: [{ ...player, discord_user_id: '1' }] },
     });
-    vi.mocked(endpoints.admin.missingLoot).mockResolvedValue([late('a'), late('b')]);
+    vi.mocked(endpoints.admin.missingLoot).mockResolvedValue({ reports: [late('a'), late('b')], taken_roles: [], players: [] });
     const { unmount } = renderPage();
     expect(await screen.findByText('1 player')).toBeInTheDocument();
     unmount();

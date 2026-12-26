@@ -5,6 +5,7 @@ namespace App\Messenger;
 use App\Message\BossDeletedEvent;
 use App\Message\BossExpiredEvent;
 use App\Message\BossKilledEvent;
+use App\Message\BossRoleChangedEvent;
 use App\Message\BossSpawnedEvent;
 use App\Message\BotBackOnlineEvent;
 use App\Message\BotMaintenanceEvent;
@@ -40,6 +41,7 @@ final class JsonEventSerializer implements SerializerInterface
     public const BOSS_EXPIRED = 'boss.expired';
     public const BOSS_DELETED = 'boss.deleted';
     public const LOOT_REMINDER = 'boss.loot_reminder';
+    public const BOSS_ROLE_CHANGED = 'boss.role_changed';
 
     public function encode(Envelope $envelope): array
     {
@@ -140,6 +142,13 @@ final class JsonEventSerializer implements SerializerInterface
                 'spawn_id' => $message->spawnId,
                 'server_name' => $message->serverName,
                 'requested_by_discord_user_id' => $message->requestedByDiscordUserId,
+            ]],
+            $message instanceof BossRoleChangedEvent => [self::BOSS_ROLE_CHANGED, [
+                'guild_id' => $message->guildId,
+                'server_name' => $message->serverName,
+                'discord_user_id' => $message->discordUserId,
+                'taken' => $message->taken,
+                'owed' => $message->owed,
             ]],
             default => throw new \InvalidArgumentException(\sprintf('Message "%s" is not an integration event.', $message::class)),
         };
@@ -251,7 +260,8 @@ final class JsonEventSerializer implements SerializerInterface
                 ),
                 self::BOSS_EXPIRED => new BossExpiredEvent($data['spawn_id'], $data['server_name']),
                 self::BOSS_DELETED => new BossDeletedEvent($data['spawn_id'], $data['server_name']),
-                self::LOOT_REMINDER => new LootReminderEvent($data['spawn_id'], $data['server_name'], $data['requested_by_discord_user_id']),
+                self::LOOT_REMINDER => new LootReminderEvent($data['spawn_id'], $data['server_name'], $data['requested_by_discord_user_id'] ?? null),
+                self::BOSS_ROLE_CHANGED => new BossRoleChangedEvent($data['guild_id'], $data['server_name'], $data['discord_user_id'], $data['taken'], $data['owed']),
                 default => throw new MessageDecodingFailedException('Unknown event type.'),
             };
         } catch (\JsonException|\TypeError|\ErrorException $e) {

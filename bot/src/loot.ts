@@ -2,6 +2,7 @@ import {
   ChannelType,
   MessageFlags,
   PermissionFlagsBits,
+  SnowflakeUtil,
   type Attachment,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
@@ -12,16 +13,19 @@ import {
 } from 'discord.js';
 import type { AlertChannels } from './alertChannels.js';
 import { ApiError, type ApiClient } from './api.js';
-import type { LootReminder } from './events.js';
+import type { BossRoleChanged, LootReminder } from './events.js';
 import {
   UPLOAD_FIELD,
   addScreenshotRow,
+  bossRoleMessage,
+  lateLootMessage,
   lootChannelHeadline,
   lootPanel,
   lootReportMenu,
   lootReminderMessage,
   screenshotCaption,
   screenshotForm,
+  takesScreenshotOf,
   type LootId,
   type LootReport,
 } from './lootMessages.js';
@@ -31,6 +35,12 @@ import { UserError } from './reportCommand.js';
 
 /** What Discord lets a bot upload to a server without boosts. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Makes Discord answer a repeated send with the message it already has: discord.js sends
+ * again when only the answer to the first one was late or lost.
+ */
+const once = (nonce = SnowflakeUtil.generate().toString()) => ({ nonce, enforceNonce: true });
 
 const NOT_PINGED = '⚠️ The bot could not post in the loot channel, so nobody was pinged. **Remind** messages the players in private.';
 
@@ -69,6 +79,10 @@ export class LootDesk {
       } else if (action === 'add') {
         // A form has to be the first answer, so whether it is still open is checked when it comes back.
         await interaction.showModal(screenshotForm(spawnId));
+      } else if (action === 'noLoot' || action === 'absent') {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const report = await this.api.declineLoot(spawnId, interaction.user.id, action === 'noLoot' ? 'NO_LOOT' : 'ABSENT');
+        await interaction.editReply(`👍 Noted for ${report.boss}: ${action === 'noLoot' ? 'no loot' : 'you were not there'}. You can still add a screenshot if that changes.`);
       } else if (action === 'remind') {
         await interaction.deferUpdate();
         await interaction.editReply(lootPanel(await this.remindMissing(spawnId, interaction.user.id), interaction.user.id));
@@ -135,6 +149,7 @@ export class LootDesk {
           content,
           allowedMentions: { parse: [], users: chunkMentions(content, players).users },
           components: i === chunks.length - 1 ? [addScreenshotRow(report.spawn_id)] : [],
+          ...once(),
         });
       }
     } catch (error) {
@@ -145,7 +160,7 @@ export class LootDesk {
     return true;
   }
 
-  /** [Remind] on the website. A refusal (closed meanwhile, no channel) stays one, so it is not tried again. */
+  /** [Remind] on the website, or the automatic one. A refusal (closed meanwhile, no channel) stays one, so it is not tried again. */
   async onReminder({ spawn_id, requested_by_discord_user_id }: LootReminder): Promise<void> {
     try {
       await this.remindMissing(spawn_id, requested_by_discord_user_id);
@@ -155,7 +170,33 @@ export class LootDesk {
     }
   }
 
-  private async remindMissing(spawnId: string, requestedBy: string): Promise<LootReport> {
+  /** Tells the player. Whether it arrives changes nothing, so it is not tried again. */
+  async onRoleChanged(change: BossRoleChanged): Promise<void> {
+    try {
+      await this.client.users.send(change.discord_user_id, { ...bossRoleMessage(change, this.guildName(change.guild_id)), ...once() });
+    } catch (error) {
+      console.info(`[loot] Could not tell ${change.discord_user_id} about their boss role:`, (error as Error).message);
+    }
+  }
+
+  /** The admins' daily message about requests that ended incomplete; none when there are none. */
+  async reportLate(adminIds: string[], since: Date, until: Date, websiteUrl: string): Promise<void> {
+    const message = lateLootMessage(await this.api.getEndedLoot(since, until), websiteUrl, (id) => this.guildName(id));
+    if (!message) return;
+    for (const admin of adminIds) {
+      try {
+        await this.client.users.send(admin, { ...message, ...once() });
+      } catch (error) {
+        console.warn(`[loot] Could not message admin ${admin}:`, (error as Error).message);
+      }
+    }
+  }
+
+  private guildName(id: string): string {
+    return this.client.guilds.cache.get(id)?.name ?? 'Discord';
+  }
+
+  private async remindMissing(spawnId: string, requestedBy: string | null): Promise<LootReport> {
     // Checked before anyone counts as reminded.
     const channel = await this.channelOf(await this.api.getLoot(spawnId));
     const report = await this.api.remindAboutLoot(spawnId, requestedBy);
@@ -170,7 +211,7 @@ export class LootDesk {
     const unreachable: string[] = [];
     for (const player of players) {
       try {
-        await this.client.users.send(player, lootReminderMessage(report, channel));
+        await this.client.users.send(player, { ...lootReminderMessage(report, channel), ...once() });
       } catch (error) {
         console.info(`[loot] Could not message ${player}:`, (error as Error).message);
         unreachable.push(player);
@@ -188,7 +229,7 @@ export class LootDesk {
     const files = [...interaction.fields.getUploadedFiles(UPLOAD_FIELD, true).values()];
     checkFiles(files);
     const report = await this.api.getLoot(spawnId);
-    if (!report.loot?.open) {
+    if (!takesScreenshotOf(report, interaction.user.id)) {
       throw new UserError('The time for these screenshots is over.');
     }
     const channel = await this.channelOf(report);
@@ -200,6 +241,7 @@ export class LootDesk {
       allowedMentions: { parse: [] },
       // Like @silent: only the request itself should notify anyone.
       flags: MessageFlags.SuppressNotifications,
+      ...once(interaction.id),
     });
     let previous: { channel_id: string; message_id: string } | null;
     try {

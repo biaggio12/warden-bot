@@ -37,7 +37,8 @@ async function main(): Promise<void> {
 
   let client: Client | null = null;
   if (config.discordToken) {
-    client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages] });
+    // Big screenshots take longer to upload than the default 15 s, after which they would be sent again.
+    client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages], rest: { timeout: 60_000 } });
   } else {
     console.warn('[discord] DISCORD_TOKEN is empty - running in dry-run mode (events are only logged)');
   }
@@ -124,6 +125,8 @@ async function main(): Promise<void> {
       await bossNotifier.onDeleted(event.data);
     } else if (event.event === 'boss.loot_reminder') {
       await loot?.onReminder(event.data);
+    } else if (event.event === 'boss.role_changed') {
+      await loot?.onRoleChanged(event.data);
     } else if (event.event === 'warden.spawned') {
       await notifier.onSpawned(event.data);
     } else if (event.event === 'warden.killed') {
@@ -181,6 +184,10 @@ async function main(): Promise<void> {
             failure = error;
           }
         }
+        // The first window is the last day.
+        await loot?.reportLate(config.adminDiscordIds, windows[0]!.since, until, config.frontendUrl).catch((error) => {
+          failure ??= error;
+        });
         if (failure) throw failure;
       })
     : null;

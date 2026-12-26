@@ -38,6 +38,10 @@ class LootRequest
     #[ORM\Column]
     private \DateTimeImmutable $expiresAt;
 
+    /** When the automatic reminder was handed to the bot; it is sent once. */
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $reminderQueuedAt = null;
+
     /** @var array<int|string, Player> by Discord user id */
     #[ORM\Column(type: Types::JSON)]
     private array $players = [];
@@ -98,8 +102,51 @@ class LootRequest
         if (LootStatus::Removed->value === $known['status']) {
             $this->players[$discordUserId]['status'] = LootStatus::Waiting->value;
         }
+        // The reporter knows better: ask again.
+        if (\in_array($known['status'], [LootStatus::NoLoot->value, LootStatus::Absent->value], true)) {
+            $this->players[$discordUserId]['status'] = LootStatus::Waiting->value;
+
+            return true;
+        }
 
         return false;
+    }
+
+    public function isWaitingFor(string $discordUserId): bool
+    {
+        return LootStatus::Waiting->value === ($this->players[$discordUserId]['status'] ?? null);
+    }
+
+    /** Whether anyone still owes a screenshot. */
+    public function isIncomplete(): bool
+    {
+        return \in_array(LootStatus::Waiting->value, array_column($this->players, 'status'), true);
+    }
+
+    /** @return bool false when there was nothing to answer: not listed, sent already or excused */
+    public function decline(string $discordUserId, LootStatus $answer): bool
+    {
+        if (!\in_array($this->players[$discordUserId]['status'] ?? null, [LootStatus::Waiting->value, LootStatus::NoLoot->value, LootStatus::Absent->value], true)) {
+            return false;
+        }
+        $this->players[$discordUserId]['status'] = $answer->value;
+
+        return true;
+    }
+
+    public function excuse(string $discordUserId): bool
+    {
+        if (!$this->isWaitingFor($discordUserId)) {
+            return false;
+        }
+        $this->players[$discordUserId]['status'] = LootStatus::Excused->value;
+
+        return true;
+    }
+
+    public function reminderQueued(\DateTimeImmutable $now): void
+    {
+        $this->reminderQueuedAt = $now->setMicrosecond(0);
     }
 
     /** Whoever already sent a screenshot stays. */

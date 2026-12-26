@@ -51,11 +51,16 @@ function Players({ entry }: { entry: HistoryEntry }) {
 function Loot({ loot }: { loot: NonNullable<HistoryEntry['loot']> }) {
   const of = (status: (typeof loot.players)[number]['status']) => loot.players.filter((p) => p.status === status);
   const [missing, sent] = [of('WAITING'), of('SENT')];
+  const others = [
+    ...of('NO_LOOT').map((p) => ({ p, why: 'no loot' })),
+    ...of('ABSENT').map((p) => ({ p, why: 'says they were not there' })),
+    ...of('EXCUSED').map((p) => ({ p, why: 'excused by an admin' })),
+  ];
   const name = (p: (typeof loot.players)[number]) => p.name ?? 'unknown player';
   return (
     <details className="group mt-1">
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-semibold text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
-        Loot screenshots ({sent.length}/{loot.players.length}){!loot.open && ' · closed'}
+        Loot screenshots ({sent.length}/{sent.length + missing.length}){!loot.open && ' · closed'}
         <ChevronIcon className="h-4 w-4 transition-transform duration-(--dur-micro) group-open:rotate-180" />
       </summary>
       <div className="flex flex-wrap gap-x-8 gap-y-2 pb-1">
@@ -85,6 +90,18 @@ function Loot({ loot }: { loot: NonNullable<HistoryEntry['loot']> }) {
                   ) : (
                     name(p)
                   )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {others.length > 0 && (
+          <div>
+            <p className="text-muted">No screenshot needed</p>
+            <ul aria-label="No screenshot needed">
+              {others.map(({ p, why }) => (
+                <li key={p.discord_user_id}>
+                  {name(p)} <span className="text-muted">({why})</span>
                 </li>
               ))}
             </ul>

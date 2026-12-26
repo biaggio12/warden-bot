@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { MissingLoot, AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AlertKind, AuthResponse, Boss, BossSpawn, BossStats, ChannelKind, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
+import type { BossRoleSettings, MissingLootState, AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AlertKind, AuthResponse, Boss, BossSpawn, BossStats, ChannelKind, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
 
 interface HistoryFilter {
   serverName?: string;
@@ -57,7 +57,16 @@ export const endpoints = {
     deleteReport: (spawnId: string, reason?: string) => api<{ user: Player | null }>('DELETE', `/admin/reports/${spawnId}`, { reason }),
     deleteBossReport: (spawnId: string, reason?: string) => api<{ user: Player | null }>('DELETE', `/admin/reports/${spawnId}?kind=boss`, { reason }),
     /** Admins only: loot screenshots still missing 24 hours after they were asked for. */
-    missingLoot: () => api<{ reports: MissingLoot[] }>('GET', '/admin/missing-loot').then((r) => r.reports),
+    missingLoot: () => api<MissingLootState>('GET', '/admin/missing-loot'),
+    excuseLoot: (spawnId: string, playerId: string) => api<MissingLootState>('POST', `/admin/missing-loot/${spawnId}/players/${playerId}/excuse`),
+    takeBossRole: (spawnId: string, playerId: string) => api<MissingLootState>('POST', `/admin/missing-loot/${spawnId}/players/${playerId}/take-role`),
+    giveBossRoleBack: (guildId: string, serverName: string, playerId: string) =>
+      api<MissingLootState>('POST', `/admin/missing-loot/taken-roles/${guildId}/${encodeURIComponent(serverName)}/${playerId}/give-back`),
+    /** Admins only: the role that opens the boss channels, per server and world. */
+    bossRoles: () => api<BossRoleSettings>('GET', '/admin/boss-roles'),
+    /** `roleId` null: none. */
+    setBossRole: (guildId: string, serverName: string, roleId: string | null) =>
+      api<BossRoleSettings>('PUT', '/admin/boss-roles', { guild_id: guildId, server_name: serverName, role_id: roleId }),
     actions: () => api<{ actions: AdminActionEntry[] }>('GET', '/admin/actions').then((r) => r.actions),
     /** `from` / `until`: ISO date-times; `userId`: only that player's duels. */
     duels: (filter: { from?: string; until?: string; userId?: number } = {}) => {

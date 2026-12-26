@@ -28,6 +28,7 @@ framework:
             App\Message\BossExpiredEvent: discord_events
             App\Message\BossDeletedEvent: discord_events
             App\Message\LootReminderEvent: discord_events
+            App\Message\BossRoleChangedEvent: discord_events
 
 when@test:
     framework:

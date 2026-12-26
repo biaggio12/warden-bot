@@ -147,8 +147,22 @@ export class ApiClient {
     return this.request('POST', this.lootPath(spawnId, 'players'), { discord_user_id: reporterId, ...change });
   }
 
-  async remindAboutLoot(spawnId: string, reporterId: string): Promise<LootReport & { notify: string[] }> {
-    return this.request('POST', this.lootPath(spawnId, 'remind'), { discord_user_id: reporterId });
+  /** `requestedBy` null: the automatic reminder. */
+  async remindAboutLoot(spawnId: string, requestedBy: string | null): Promise<LootReport & { notify: string[] }> {
+    return requestedBy === null
+      ? this.request('POST', this.lootPath(spawnId, 'auto-remind'))
+      : this.request('POST', this.lootPath(spawnId, 'remind'), { discord_user_id: requestedBy });
+  }
+
+  /** The player has no screenshot to add. */
+  async declineLoot(spawnId: string, playerId: string, answer: 'NO_LOOT' | 'ABSENT'): Promise<LootReport> {
+    return this.request('POST', this.lootPath(spawnId, 'decline'), { discord_user_id: playerId, answer });
+  }
+
+  /** The requests that ended in this time with a screenshot still missing. */
+  async getEndedLoot(since: Date, until: Date): Promise<LootReport[]> {
+    const query = new URLSearchParams({ since: since.toISOString(), until: until.toISOString() });
+    return (await this.request<{ reports: LootReport[] }>('GET', `/internal/boss-loot/ended?${query}`)).reports;
   }
 
   async markLootUnreachable(spawnId: string, players: string[]): Promise<LootReport> {

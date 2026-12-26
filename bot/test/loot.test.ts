@@ -11,6 +11,7 @@ import { MonsterCatalog } from '../src/monsterCatalog.js';
 const ID = '0197a000-0000-7000-8000-000000000001';
 const [REPORTER, ANNA, BOB] = ['100000000000000007', '100000000000000008', '100000000000000009'] as const;
 
+const ANSWERS = ['lshot', 'lnone', 'laway'].map((prefix) => `${prefix}|${ID}`);
 const player = (id: string, over: Partial<LootPlayer> = {}): LootPlayer => ({ discord_user_id: id, name: 'P', status: 'WAITING', dm_failed: false, reminded: false, message_url: null, ...over });
 const report = (players: LootPlayer[] | null = null, over: Partial<LootReport> = {}): LootReport => ({
   spawn_id: ID,
@@ -38,7 +39,7 @@ function setup({ channelName = 'loot-monza', allowed = true } = {}) {
   const client = {
     user: { id: 'bot' },
     users: { send: vi.fn(async (_id: string, _message: any) => undefined) },
-    guilds: { cache: new Collection([['g1', { channels: { cache: new Collection([['c1', channel]]) } }]]) },
+    guilds: { cache: new Collection([['g1', { name: 'Guild', channels: { cache: new Collection([['c1', channel]]) } }]]) },
     channels: { cache: new Collection([['c1', channel]]) },
   };
   const asked = report([player(ANNA), player(BOB)]);
@@ -49,6 +50,8 @@ function setup({ channelName = 'loot-monza', allowed = true } = {}) {
     changeLootPlayers: vi.fn(async () => ({ ...asked, notify: [BOB] })),
     remindAboutLoot: vi.fn(async () => ({ ...asked, notify: [ANNA] as string[] })),
     markLootUnreachable: vi.fn(async () => report([player(ANNA), player(BOB, { dm_failed: true })])),
+    declineLoot: vi.fn(async () => report([player(ANNA, { status: 'NO_LOOT' })])),
+    getEndedLoot: vi.fn(async (): Promise<LootReport[]> => []),
     saveLootScreenshot: vi.fn(async (): Promise<{ previous: { channel_id: string; message_id: string } | null }> => ({ previous: null })),
   };
   const asApi = api as unknown as ApiClient;
@@ -67,6 +70,7 @@ const interaction = (over: Record<string, unknown>) => {
     isModalSubmit: () => false,
     isMessageComponent: () => true,
     isRepliable: () => true,
+    id: '200000000000000001',
     deferred: true,
     guildId: 'g1',
     user: { id: REPORTER, displayName: 'Rep_orter' },
@@ -101,10 +105,11 @@ describe('asking for loot', () => {
     const ping = channel.send.mock.calls[0][0];
     expect(ping.content).toContain(`<@${ANNA}> <@${BOB}>`);
     expect(ping.allowedMentions).toEqual({ parse: [], users: [ANNA, BOB] });
-    expect(idsOf(ping)).toEqual([`lshot|${ID}`]);
+    expect(idsOf(ping)).toEqual(ANSWERS);
     expect(ping.flags).toBeUndefined();
+    expect(ping).toMatchObject({ nonce: expect.stringMatching(/^\d{1,25}$/), enforceNonce: true });
     expect(describePanel(lastReply(i))).toContain('**0/2** sent');
-    expect(idsOf(i.message.edit.mock.calls[0][0])).toEqual([`lshot|${ID}`]);
+    expect(idsOf(i.message.edit.mock.calls[0][0])).toEqual(ANSWERS);
   });
 
   it('tells the reporter when the channel could not be posted in', async () => {
@@ -192,8 +197,9 @@ describe('the reporter’s list', () => {
     await handler.handle(button('lremind'));
     const dm = client.users.send.mock.calls[0]![1];
     expect(dm.content).toContain('Reminder');
-    expect(dm.content).toContain('It will be posted in <#c1> on **Guild**');
-    expect(idsOf(dm)).toEqual([`lshot|${ID}`]);
+    expect(dm.content).not.toContain('Monza');
+    expect(dm.content).toContain('It will be posted in <#c1> on **Guild**.');
+    expect(idsOf(dm)).toEqual(ANSWERS);
     expect(channel.send).not.toHaveBeenCalled();
 
     const users = new Collection<string, unknown>([
@@ -246,6 +252,8 @@ describe('the reporter’s list', () => {
     expect(api.remindAboutLoot).toHaveBeenCalledWith(ID, REPORTER);
     expect(client.users.send.mock.calls.map(([id]) => id)).toEqual([ANNA]);
 
+    await desk.onReminder({ ...event, requested_by_discord_user_id: null });
+    expect(api.remindAboutLoot).toHaveBeenLastCalledWith(ID, null);
     api.remindAboutLoot.mockRejectedValueOnce(new ApiError(409, { detail: 'over' }));
     await expect(desk.onReminder(event)).resolves.toBeUndefined();
     api.remindAboutLoot.mockRejectedValueOnce(new ApiError(503, null));
@@ -299,6 +307,7 @@ describe('a player’s screenshot', () => {
     expect(sent.files).toEqual([{ attachment: 'http://cdn/a.png', name: 'a.png' }]);
     expect(sent.allowedMentions).toEqual({ parse: [] });
     expect(sent.flags).toBe(MessageFlags.SuppressNotifications);
+    expect(sent).toMatchObject({ nonce: '200000000000000001', enforceNonce: true }); // a repeated upload is not posted twice
     expect(api.saveLootScreenshot).toHaveBeenCalledWith(ID, { id: ANNA, name: 'An_na' }, { channelId: 'c1', id: 'm9' });
     expect(channel.messages.delete).toHaveBeenCalledWith('old');
     expect(lastReply(i)).toContain('http://posted');
@@ -327,6 +336,26 @@ describe('a player’s screenshot', () => {
     expect(channel.send).not.toHaveBeenCalled();
   });
 
+  it('is taken late from a player who still owes one', async () => {
+    const { handler, channel, api } = setup();
+    const late = report([player(ANNA)]);
+    late.loot!.open = false;
+    api.getLoot.mockResolvedValue(late);
+    await handler.handle(form());
+    expect(channel.send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['lnone', 'NO_LOOT', 'no loot'],
+    ['laway', 'ABSENT', 'not there'],
+  ])('can be declined with %s', async (prefix, answer, text) => {
+    const { handler, api } = setup();
+    const i = button(prefix, { user: { id: ANNA, displayName: 'Anna' } });
+    await handler.handle(i);
+    expect(api.declineLoot).toHaveBeenCalledWith(ID, ANNA, answer);
+    expect(lastReply(i)).toContain(text);
+  });
+
   it('is refused when the time is over', async () => {
     const { handler, channel } = setup();
     const i = form();
@@ -334,6 +363,51 @@ describe('a player’s screenshot', () => {
 
     expect(lastReply(i).content).toContain('is over');
     expect(channel.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('boss roles', () => {
+  const change = { guild_id: 'g1', server_name: 'Monza', discord_user_id: ANNA, taken: true, owed: Array.from({ length: 6 }, () => ({ spawn_id: ID, boss: 'Dracola', killed_at: '2026-12-24T12:00:00Z' })) };
+
+  it('tells the player what brings the role back, and when it is back', async () => {
+    const { desk, client } = setup();
+    expect(parseEvent(JSON.stringify({ event: 'boss.role_changed', data: change })).data).toEqual(change);
+    await desk.onRoleChanged(change);
+    const [to, message] = client.users.send.mock.calls[0]!;
+    expect(to).toBe(ANNA);
+    expect(message.content).toContain('the boss channels on **Guild**, because');
+    expect(message.content).toContain('all 6 missing ones');
+    expect(message.components.map((row: any) => row.toJSON().components.length)).toEqual([5, 1]);
+
+    await desk.onRoleChanged({ ...change, taken: false, owed: [] });
+    expect(client.users.send.mock.calls[1]![1].content).toContain('again');
+    client.users.send.mockRejectedValue(new Error('closed'));
+    await expect(desk.onRoleChanged(change)).resolves.toBeUndefined();
+  });
+
+  it('warns in the reminder only where a role is at stake', () => {
+    const text = (stake: boolean) => lootReminderMessage(report([], { role_at_stake: stake }), { id: 'c1', guild: { name: 'Guild' } }).content;
+    expect(text(true)).toContain('may take your access');
+    expect(text(false)).not.toContain('may take your access');
+  });
+
+  it('tells every admin once a day who is late, if anyone', async () => {
+    const { desk, client, api } = setup();
+    const [since, until] = [new Date(0), new Date(1)];
+    await desk.reportLate([REPORTER], since, until, 'http://web');
+    expect(client.users.send).not.toHaveBeenCalled();
+
+    api.getEndedLoot.mockResolvedValue([report([player(ANNA, { name: 'An_na' }), player(BOB, { status: 'SENT' })])]);
+    client.users.send.mockRejectedValueOnce(new Error('closed'));
+    await desk.reportLate([REPORTER, ANNA], since, until, 'http://web');
+    expect(client.users.send).toHaveBeenCalledTimes(2);
+    expect(describePanel(client.users.send.mock.calls[1]![1])).toBe('**Dracola** · Guild: An\\_na');
+  });
+
+  it('leaves those without loot out of the count', () => {
+    const text = describePanel(lootPanel(report([player(ANNA, { status: 'SENT' }), player(BOB, { status: 'NO_LOOT' })]), REPORTER));
+    expect(text).toContain('**1/1** sent');
+    expect(text).toContain('(no loot)');
   });
 });
 

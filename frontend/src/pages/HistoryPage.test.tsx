@@ -136,6 +136,7 @@ describe('HistoryPage', () => {
               { ...player, discord_user_id: '1', name: 'Anna', dm_failed: true },
               { ...player, discord_user_id: '2', name: 'Bob', status: 'SENT', message_url: 'https://discord.com/channels/1/2/3' },
               { ...player, discord_user_id: '3', name: null },
+              { ...player, discord_user_id: '4', name: 'Carl', status: 'NO_LOOT' },
             ],
           },
         }),
@@ -148,6 +149,7 @@ describe('HistoryPage', () => {
     expect(await screen.findByText(/Loot screenshots \(1\/3\)/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Missing screenshots', hidden: true })).toHaveTextContent('Anna (reminder DM not delivered)unknown player');
     expect(screen.getByText('Bob').closest('a')).toHaveAttribute('href', 'https://discord.com/channels/1/2/3');
+    expect(screen.getByRole('list', { name: 'No screenshot needed', hidden: true })).toHaveTextContent('Carl (no loot)');
     expect(screen.getByRole('button', { name: 'Remind (2)' })).toBeInTheDocument(); // an admin, on another player's report
   });
 
