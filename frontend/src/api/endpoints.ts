@@ -1,5 +1,8 @@
 import { api } from './client';
-import type { AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AuthResponse, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, WardenSpawn } from './types';
+import type { AdminActionEntry, AdminDuel, DeadClickPair, DuelPair, MyReports, DuelReport, HistoryPage, AlertChannelSettings, AuthResponse, Character, DiscordConfig, DiscordGuild, Me, Monster, Player, PlayerReports, Stats, StatsPeriod, StatsRange, WardenSpawn } from './types';
+
+const periodQuery = (period: StatsPeriod, range?: StatsRange) =>
+  period === 'custom' && range ? `period=custom&from=${range.from}&to=${range.to}` : `period=${period}`;
 
 export const endpoints = {
   login: (email: string, password: string) => api<AuthResponse>('POST', '/auth/login', { email, password }),
@@ -107,9 +110,10 @@ export const endpoints = {
   /** Empty when the player has no linked Discord or the server cannot list them. */
   discordGuilds: (serverName: string) =>
     api<{ enabled: boolean; guilds: DiscordGuild[] }>('GET', `/discord-guilds?server_name=${encodeURIComponent(serverName)}`).then((r) => r.guilds),
-  stats: (period: StatsPeriod) => api<Stats>('GET', `/stats?period=${period}`),
+  /** A custom period needs a range: from/to are UTC days (YYYY-MM-DD), both inclusive. */
+  stats: (period: StatsPeriod, range?: StatsRange) => api<Stats>('GET', `/stats?${periodQuery(period, range)}`),
   /** My reports in the period, each with its points and why. */
-  myReports: (period: StatsPeriod) => api<MyReports>('GET', `/me/reports?period=${period}`),
+  myReports: (period: StatsPeriod, range?: StatsRange) => api<MyReports>('GET', `/me/reports?${periodQuery(period, range)}`),
   reportSpawn: (payload: {
     monster_id: number;
     server_name: string;

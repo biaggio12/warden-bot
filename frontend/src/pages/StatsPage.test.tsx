@@ -85,7 +85,7 @@ describe('StatsPage', () => {
 
     await user.click(screen.getByRole('radio', { name: '7 days' }));
 
-    expect(endpoints.stats).toHaveBeenLastCalledWith('7d');
+    expect(vi.mocked(endpoints.stats).mock.lastCall?.[0]).toBe('7d');
     expect(localStorage.getItem('warden-tracker.stats-period')).toBe('7d');
   });
 
@@ -100,5 +100,42 @@ describe('StatsPage', () => {
     expect(rows[0]).toHaveTextContent('+10');
     expect(rows[1]).toHaveTextContent('It ran out and nobody confirmed it.');
     expect(within(section).getByRole('list', { name: 'Reports by outcome' })).toHaveTextContent('Counted: 1Not confirmed: 1');
+  });
+
+  it('loads a custom date range picked by the player', async () => {
+    const user = userEvent.setup();
+    render(<StatsPage />);
+    await screen.findByText('#2');
+
+    await user.click(screen.getByRole('radio', { name: 'Custom' }));
+    const from = screen.getByLabelText('From');
+    const to = screen.getByLabelText('To');
+    await user.clear(to);
+    await user.type(to, '2026-10-31');
+    await user.clear(from);
+    await user.type(from, '2026-10-20');
+
+    expect(endpoints.stats).toHaveBeenLastCalledWith('custom', { from: '2026-10-20', to: '2026-10-31' });
+    expect(endpoints.myReports).toHaveBeenLastCalledWith('custom', { from: '2026-10-20', to: '2026-10-31' });
+    expect(JSON.parse(localStorage.getItem('warden-tracker.stats-range')!)).toEqual({ from: '2026-10-20', to: '2026-10-31' });
+    expect(await screen.findByText('Reports, 20 Oct – 31 Oct')).toBeInTheDocument();
+  });
+
+  it('does not load a range that ends before it starts', async () => {
+    localStorage.setItem('warden-tracker.stats-period', 'custom');
+    localStorage.setItem('warden-tracker.stats-range', JSON.stringify({ from: '2026-10-20', to: '2026-10-31' }));
+    const user = userEvent.setup();
+    render(<StatsPage />);
+    await screen.findByText('#2');
+    vi.mocked(endpoints.stats).mockClear();
+    vi.mocked(endpoints.myReports).mockClear();
+
+    const from = screen.getByLabelText('From');
+    await user.clear(from);
+    await user.type(from, '2026-11-05');
+
+    expect(screen.getByRole('alert')).toHaveTextContent('The start date is after the end date.');
+    expect(endpoints.stats).not.toHaveBeenCalled();
+    expect(endpoints.myReports).not.toHaveBeenCalled();
   });
 });
