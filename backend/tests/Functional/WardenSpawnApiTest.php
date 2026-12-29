@@ -477,6 +477,27 @@ final class WardenSpawnApiTest extends ApiTestCase
         self::assertSame(['missing' => [], 'done' => []], $none['warden_spawns'][0]['your_characters']);
     }
 
+    public function testCountsPlayersOnTheirWayOverAllAlertsOfAReport(): void
+    {
+        $reporter = $this->createUser(discordUserId: '111111111111111111');
+        $spawn = $this->createSpawn($reporter);
+        $token = $this->tokenFor($reporter);
+
+        $list = $this->requestJson('GET', '/api/v1/warden-spawns?server_name=Monza', null, $token);
+        self::assertSame(0, $list['warden_spawns'][0]['on_my_way'], 'nobody clicked yet');
+
+        $first = new WardenSpawnPresence($spawn, '123456789012', new \DateTimeImmutable());
+        $first->replace(['201', '202'], ['203'], new \DateTimeImmutable());
+        $second = new WardenSpawnPresence($spawn, '123456789013', new \DateTimeImmutable());
+        $second->replace(['202', '204', '111111111111111111'], [], new \DateTimeImmutable());
+        $this->em->persist($first);
+        $this->em->persist($second);
+        $this->em->flush();
+
+        $list = $this->requestJson('GET', '/api/v1/warden-spawns?server_name=Monza', null, $token);
+        self::assertSame(3, $list['warden_spawns'][0]['on_my_way'], 'a player on two alerts counts once; No Need and the reporter do not count');
+    }
+
     private function createSpawn(User $reporter): WardenSpawn
     {
         $spawn = new WardenSpawn($this->createMonster(), 'Monza', 'Venore Dragon Lair', $reporter);

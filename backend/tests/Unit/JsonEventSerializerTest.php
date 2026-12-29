@@ -2,8 +2,14 @@
 
 namespace App\Tests\Unit;
 
+use App\Message\BossDeletedEvent;
+use App\Message\BossExpiredEvent;
+use App\Message\BossKilledEvent;
+use App\Message\BossRoleChangedEvent;
+use App\Message\BossSpawnedEvent;
 use App\Message\BotBackOnlineEvent;
 use App\Message\BotMaintenanceEvent;
+use App\Message\LootReminderEvent;
 use App\Message\WardenDeletedEvent;
 use App\Message\WardenExpiredEvent;
 use App\Message\WardenKilledEvent;
@@ -107,5 +113,24 @@ final class JsonEventSerializerTest extends TestCase
 
         self::assertSame(['bot.back_online', ['note' => null, 'requested_by' => 'Admin']], [$body['event'], $body['data']]);
         self::assertEquals($event, $serializer->decode($encoded)->getMessage());
+    }
+
+    public function testBossEventsRoundTrip(): void
+    {
+        $serializer = new JsonEventSerializer();
+        $at = new \DateTimeImmutable('2026-12-24T12:00:00Z');
+        $events = [
+            'boss.spawned' => new BossSpawnedEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Ferumbras', null, 'Monza', 'Citadel', null, '123456789012345678', ['Sir Tester'], 'lukasz', null, $at, $at->modify('+30 minutes'), true),
+            'boss.killed' => new BossKilledEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Monza', null, null),
+            'boss.expired' => new BossExpiredEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Monza'),
+            'boss.deleted' => new BossDeletedEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Monza'),
+            'boss.loot_reminder' => new LootReminderEvent('c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'Monza', '123456789012345678'),
+            'boss.role_changed' => new BossRoleChangedEvent('100000000000000001', 'Monza', '123456789012345678', true, [['spawn_id' => 'c7a6e1d2-9f3b-4b1a-8e2a-1c2d3e4f5a6b', 'boss' => 'Ferumbras', 'killed_at' => '2026-12-24T12:00:00Z']]),
+        ];
+        foreach ($events as $type => $event) {
+            $encoded = $serializer->encode(new Envelope($event));
+            self::assertSame($type, $encoded['headers']['type']);
+            self::assertEquals($event, $serializer->decode($encoded)->getMessage());
+        }
     }
 }

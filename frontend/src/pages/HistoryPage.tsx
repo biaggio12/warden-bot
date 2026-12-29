@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { endpoints } from '../api/endpoints';
-import type { HistoryEntry, Monster } from '../api/types';
+import type { AlertKind, Boss, HistoryEntry, Monster } from '../api/types';
+import { ChevronIcon } from '../components/Icons';
 import MonsterCombobox from '../components/MonsterCombobox';
 import MonsterImage from '../components/MonsterImage';
 import { PageHead } from '../components/PageHead';
+import RemindLoot from '../components/RemindLoot';
 import { dayString, dayWindow } from '../lib/dates';
+import { playerName } from '../lib/playerName';
 import { useAsync } from '../lib/useAsync';
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -15,18 +18,108 @@ const STATUS: Record<HistoryEntry['status'], { label: string; className: string 
   EXPIRED: { label: 'Expired', className: 'border-rule text-muted' },
 };
 
-function reporterName({ reported_by: by }: HistoryEntry): string {
-  if (by.characters.length) return by.discord_name ? `${by.characters.join(', ')} (${by.discord_name})` : by.characters.join(', ');
-  return by.discord_name ?? 'a deleted account';
+/** Who clicked the buttons under a boss's alerts: the counts, unfolding to the names. Nothing when nobody did. */
+function Players({ entry }: { entry: HistoryEntry }) {
+  const lists = [
+    { label: 'On site', players: entry.on_site ?? [] },
+    { label: 'On my way', players: entry.on_my_way ?? [] },
+  ].filter((list) => list.players.length > 0);
+  if (lists.length === 0) return null;
+  return (
+    <details className="group mt-1">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-semibold text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+        {lists.map((list) => `${list.label} (${list.players.length})`).join(' · ')}
+        <ChevronIcon className="h-4 w-4 transition-transform duration-(--dur-micro) group-open:rotate-180" />
+      </summary>
+      <div className="flex flex-wrap gap-x-8 gap-y-2 pb-1">
+        {lists.map(({ label, players }) => (
+          <div key={label}>
+            <p className="text-muted">{label}</p>
+            <ul aria-label={label}>
+              {players.map((player, i) => (
+                <li key={i}>{playerName(player, 'unknown player')}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
 }
 
-/** Every past report, newest first, by world, monster, reporter and dates. */
-export default function HistoryPage() {
+/** The loot screenshots asked for (the reporter and admins see it): who still owes one, then who sent theirs. */
+function Loot({ loot }: { loot: NonNullable<HistoryEntry['loot']> }) {
+  const of = (status: (typeof loot.players)[number]['status']) => loot.players.filter((p) => p.status === status);
+  const [missing, sent] = [of('WAITING'), of('SENT')];
+  const others = [
+    ...of('NO_LOOT').map((p) => ({ p, why: 'no loot' })),
+    ...of('ABSENT').map((p) => ({ p, why: 'says they were not there' })),
+    ...of('EXCUSED').map((p) => ({ p, why: 'excused by an admin' })),
+  ];
+  const name = (p: (typeof loot.players)[number]) => p.name ?? 'unknown player';
+  return (
+    <details className="group mt-1">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-semibold text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+        Loot screenshots ({sent.length}/{sent.length + missing.length}){!loot.open && ' · closed'}
+        <ChevronIcon className="h-4 w-4 transition-transform duration-(--dur-micro) group-open:rotate-180" />
+      </summary>
+      <div className="flex flex-wrap gap-x-8 gap-y-2 pb-1">
+        {missing.length > 0 && (
+          <div>
+            <p className="text-muted">Missing</p>
+            <ul aria-label="Missing screenshots">
+              {missing.map((p) => (
+                <li key={p.discord_user_id}>
+                  {name(p)}
+                  {p.dm_failed ? <span className="text-muted"> (reminder DM not delivered)</span> : p.reminded && <span className="text-muted"> (reminded)</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {sent.length > 0 && (
+          <div>
+            <p className="text-muted">Sent</p>
+            <ul aria-label="Sent screenshots">
+              {sent.map((p) => (
+                <li key={p.discord_user_id}>
+                  {p.message_url ? (
+                    <a className="underline" href={p.message_url} target="_blank" rel="noreferrer">
+                      {name(p)}
+                    </a>
+                  ) : (
+                    name(p)
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {others.length > 0 && (
+          <div>
+            <p className="text-muted">No screenshot needed</p>
+            <ul aria-label="No screenshot needed">
+              {others.map(({ p, why }) => (
+                <li key={p.discord_user_id}>
+                  {name(p)} <span className="text-muted">({why})</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** Every past report of Wardens or of Nemesis bosses, newest first, by world, monster, reporter and dates. */
+export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
+  const isBoss = kind === 'boss';
   const worlds = useAsync(endpoints.worlds, []);
-  const monsters = useAsync(endpoints.monsters, []);
-  const reporters = useAsync(endpoints.reporters, []);
+  const monsters = useAsync<(Monster | Boss)[]>(isBoss ? endpoints.bosses : endpoints.monsters, []);
+  const reporters = useAsync(isBoss ? endpoints.bossReporters : endpoints.reporters, []);
   const [world, setWorld] = useState('');
-  const [monster, setMonster] = useState<Monster | null>(null);
+  const [monster, setMonster] = useState<Monster | Boss | null>(null);
   const [reporterId, setReporterId] = useState<number | null>(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -51,7 +144,7 @@ export default function HistoryPage() {
     setLoading(true);
     setError(null);
     try {
-      const page = await endpoints.history({ serverName: world || undefined, monsterId: monster?.id, reporterId: reporterId ?? undefined, ...range, before });
+      const page = await (isBoss ? endpoints.bossHistory : endpoints.history)({ serverName: world || undefined, monsterId: monster?.id, reporterId: reporterId ?? undefined, ...range, before });
       if (request !== latest.current) return;
       setEntries((current) => (before ? [...current, ...page.warden_spawns] : page.warden_spawns));
       setNext(page.next_before);
@@ -78,8 +171,8 @@ export default function HistoryPage() {
   return (
     <>
       <PageHead
-        title="History"
-        lead="Every Warden reported, newest first."
+        title={isBoss ? 'Nemesis history' : 'History'}
+        lead={isBoss ? 'Every Nemesis boss reported, newest first.' : 'Every Warden reported, newest first.'}
         aside={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <label className="sm:w-40">
@@ -93,8 +186,8 @@ export default function HistoryPage() {
                 ))}
               </select>
             </label>
-            <div className="sm:w-64" aria-label="Monster">
-              <MonsterCombobox monsters={monsters.data ?? []} value={monster} onChange={setMonster} />
+            <div className="sm:w-64" aria-label={isBoss ? 'Boss' : 'Monster'}>
+              <MonsterCombobox monsters={monsters.data ?? []} value={monster} onChange={setMonster} placeholder={isBoss ? 'Start typing, e.g. Dracola…' : undefined} />
             </div>
           </div>
         }
@@ -146,18 +239,23 @@ export default function HistoryPage() {
                 {timeFormat.format(new Date(entry.created_at))}
               </time>
               <MonsterImage src={entry.monster.image_url ?? null} className="h-10 w-10" />
-              <span className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
                 <strong>{entry.monster.name}</strong> <span className="text-muted">{entry.server_name}</span>
                 <span className="block truncate text-ink-2">
                   {entry.city ? `${entry.city}, ` : ''}
                   {entry.location_description}
                 </span>
                 <span className="block text-muted">
-                  Reported by <span className="font-semibold text-ink">{reporterName(entry)}</span>
+                  Reported by <span className="font-semibold text-ink">{playerName(entry.reported_by)}</span>
                   {entry.responded > 0 && ` · ${entry.responded} ${entry.responded === 1 ? 'player' : 'players'} went`}
                 </span>
-              </span>
-              <span className={`shrink-0 border-2 px-1.5 text-xs ${STATUS[entry.status].className}`}>{STATUS[entry.status].label}</span>
+                <Players entry={entry} />
+                {entry.loot && <Loot loot={entry.loot} />}
+              </div>
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                {entry.loot && <RemindLoot spawnId={entry.id} loot={entry.loot} />}
+                <span className={`shrink-0 border-2 px-1.5 text-xs ${STATUS[entry.status].className}`}>{STATUS[entry.status].label}</span>
+              </div>
             </li>
           ))}
         </ol>

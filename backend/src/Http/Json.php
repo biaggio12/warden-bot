@@ -2,7 +2,10 @@
 
 namespace App\Http;
 
+use App\Entity\Boss;
+use App\Entity\BossSpawn;
 use App\Entity\Character;
+use App\Entity\LootRequest;
 use App\Entity\Monster;
 use App\Entity\User;
 use App\Entity\WardenSpawn;
@@ -79,6 +82,62 @@ final class Json
             'reported_by' => $reportedBy,
             // Only the reporter may mark it as gone.
             'is_yours' => $spawn->isReportedBy($viewer),
+            'status' => $spawn->getStatus()->value,
+            'created_at' => self::date($spawn->getCreatedAt()),
+            'expires_at' => self::date($spawn->getExpiresAt()),
+        ];
+    }
+
+    /**
+     * @return array{id: ?int, name: string, spots: list<string>, image_url: ?string}
+     */
+    public static function boss(Boss $boss): array
+    {
+        return ['id' => $boss->getId(), 'name' => $boss->getName(), 'spots' => $boss->getSpots(), 'image_url' => $boss->getImageUrl()];
+    }
+
+    /**
+     * Who sent the loot screenshots asked for and who still has not; for the reporter and admins only.
+     *
+     * @return array<string, mixed>
+     */
+    public static function loot(LootRequest $request, \DateTimeImmutable $now): array
+    {
+        $players = [];
+        foreach ($request->getPlayers() as $id => $p) {
+            $players[] = [
+                'discord_user_id' => (string) $id,
+                'name' => $p['name'],
+                'status' => $p['status'],
+                'dm_failed' => $p['dm_failed'],
+                'reminded' => $p['reminded'],
+                'message_url' => null === $p['message_id'] ? null : \sprintf('https://discord.com/channels/%s/%s/%s', $request->getGuildId(), $p['channel_id'], $p['message_id']),
+            ];
+        }
+
+        return [
+            'guild_id' => $request->getGuildId(),
+            'open' => $request->isOpen($now),
+            'asked_at' => self::date($request->getAskedAt()),
+            'expires_at' => self::date($request->getExpiresAt()),
+            'players' => $players,
+        ];
+    }
+
+    /**
+     * @param array{characters: list<string>, discord_name: ?string} $reportedBy see ReporterInfo
+     *
+     * @return array<string, mixed>
+     */
+    public static function bossSpawn(BossSpawn $spawn, array $reportedBy): array
+    {
+        return [
+            'id' => $spawn->getId()->toRfc4122(),
+            'boss' => self::boss($spawn->getBoss()),
+            'server_name' => $spawn->getServerName(),
+            'location' => $spawn->getLocation(),
+            'additional_info' => $spawn->getAdditionalInfo(),
+            'reported_by' => $reportedBy,
             'status' => $spawn->getStatus()->value,
             'created_at' => self::date($spawn->getCreatedAt()),
             'expires_at' => self::date($spawn->getExpiresAt()),

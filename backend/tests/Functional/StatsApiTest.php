@@ -9,11 +9,13 @@ use App\Entity\WardenSpawn;
 
 final class StatsApiTest extends ApiTestCase
 {
+    /** @var array<string, Monster> per test: the entity manager is reset between tests */
+    private array $monsters = [];
+
     private function spawn(User $reporter, string $monsterName, string $ago, ?string $city = 'Venore', string $world = 'Monza'): void
     {
-        static $monsters = [];
-        $monsters[$monsterName] ??= $this->createMonster($monsterName);
-        $this->em->persist(new WardenSpawn($monsters[$monsterName], $world, 'Somewhere', $reporter, 7, new \DateTimeImmutable($ago), $city));
+        $this->monsters[$monsterName] ??= $this->createMonster($monsterName);
+        $this->em->persist(new WardenSpawn($this->monsters[$monsterName], $world, 'Somewhere', $reporter, 7, new \DateTimeImmutable($ago), $city));
         $this->em->flush();
     }
 
@@ -52,6 +54,57 @@ final class StatsApiTest extends ApiTestCase
         self::assertSame(6, $all['totals']['reports']);
         self::assertCount(90, $all['reports_per_day']);
         self::assertSame('qu…', $all['leaderboard'][2]['player'], 'e-mail addresses are never shown in full');
+    }
+
+    public function testCustomPeriodCountsOnlyReportsInsideTheWindow(): void
+    {
+        $me = $this->createUser('me@example.com');
+        $this->spawn($me, 'Dragon', '-1 minute');
+        $this->spawn($me, 'Dragon', '-3 days');
+        $this->spawn($me, 'Hydra', '-4 days');
+        $this->spawn($me, 'Hydra', '-10 days');
+
+        $from = (new \DateTimeImmutable('-5 days'))->format('Y-m-d');
+        $to = (new \DateTimeImmutable('-2 days'))->format('Y-m-d');
+        $stats = $this->requestJson('GET', "/api/v1/stats?period=custom&from=$from&to=$to", token: $this->tokenFor($me));
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(['custom', $from, $to], [$stats['period'], $stats['from'], $stats['to']]);
+        self::assertSame(2, $stats['totals']['reports']);
+        self::assertCount(4, $stats['reports_per_day']);
+        self::assertSame($from, $stats['reports_per_day'][0]['date']);
+        self::assertSame(2, array_sum(array_column($stats['reports_per_day'], 'count')));
+        self::assertSame(2, $stats['you']['reports']);
+        self::assertSame(4, $stats['you']['reports_all_time']);
+    }
+
+    public function testCustomPeriodChartStopsAtToday(): void
+    {
+        $me = $this->createUser('me@example.com');
+        $today = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $from = $today->modify('-2 days')->format('Y-m-d');
+        $to = $today->modify('+5 days')->format('Y-m-d');
+        $stats = $this->requestJson('GET', "/api/v1/stats?period=custom&from=$from&to=$to", token: $this->tokenFor($me));
+
+        self::assertResponseIsSuccessful();
+        self::assertSame($today->format('Y-m-d'), $stats['to']);
+        self::assertCount(3, $stats['reports_per_day'], 'no future days in the chart');
+    }
+
+    public function testRejectsInvalidCustomPeriods(): void
+    {
+        $token = $this->tokenFor($this->createUser());
+        foreach ([
+            'period=custom',
+            'period=custom&from=2026-01-01',
+            'period=custom&from=2026-02-30&to=2026-03-01',
+            'period=custom&from=2026-03-02&to=2026-03-01',
+            'period=custom&from=2024-01-01&to=2026-01-01',
+            'period=custom&from='.(new \DateTimeImmutable('+2 days'))->format('Y-m-d').'&to='.(new \DateTimeImmutable('+3 days'))->format('Y-m-d'),
+        ] as $query) {
+            $this->requestJson('GET', "/api/v1/stats?$query", token: $token);
+            self::assertResponseStatusCodeSame(400, $query);
+        }
     }
 
     public function testRanksCharactersByBestiaryProgress(): void

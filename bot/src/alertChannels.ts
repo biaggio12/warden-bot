@@ -26,7 +26,7 @@ export class AlertChannels {
 
   constructor(
     load: () => Promise<ChannelAssignment[]>,
-    private readonly prefix: string,
+    readonly prefix: string,
     ttlMs = REFRESH_MS,
   ) {
     this.assignments = new CachedList(load, "alert channels", ttlMs);

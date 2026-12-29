@@ -402,19 +402,31 @@ export function alertHeadline(spawn: WardenSpawned): string {
   return `**${escapeMarkdown(spawn.monster.name)}**`;
 }
 
+const EXTRA_PING_MARK = '⬆️';
+
+/** What stays of an extra ping (a reply to the alert) once its mentions are edited out. */
+export function extraPingHeadline(spawn: WardenSpawned): string {
+  return `${EXTRA_PING_MARK} ${alertHeadline(spawn)}`;
+}
+
+/** Whether one of the bot's messages is an extra ping: they are found by it after a restart. */
+export function isExtraPing(message: { content?: string }): boolean {
+  return message.content?.startsWith(`${EXTRA_PING_MARK} **`) ?? false;
+}
+
 /**
  * Splits the ping into messages that fit Discord's content limit: the first one is
- * the headline followed by as many mentions as fit, the rest carry only mentions.
- * Role mentions come first, so they always land in the alert itself.
+ * the headline followed by as many mentions as fit, the rest carry `overflowHeadline` (if
+ * any) and mentions. Role mentions come first, so they always land in the alert itself.
  */
-export function mentionChunks(headline: string, userIds: string[], limit = MAX_CONTENT_LENGTH, roleIds: string[] = []): string[] {
+export function mentionChunks(headline: string, userIds: string[], limit = MAX_CONTENT_LENGTH, roleIds: string[] = [], overflowHeadline = ''): string[] {
   const chunks: string[] = [headline];
   for (const mention of [...roleIds.map((id) => `<@&${id}>`), ...userIds.map((id) => `<@${id}>`)]) {
     const last = chunks[chunks.length - 1]!;
     if (last.length + 1 + mention.length <= limit) {
       chunks[chunks.length - 1] = `${last} ${mention}`;
     } else {
-      chunks.push(mention);
+      chunks.push(overflowHeadline ? `${overflowHeadline} ${mention}` : mention);
     }
   }
   return chunks;
@@ -452,7 +464,9 @@ export function goneConfirmation(spawnId: string, monsterName: string | null): B
  * Who reported the Warden: their Discord mention (shows the name, pings nobody inside an
  * embed) and their characters on that world, the names they go by in game.
  */
-export function reporterOf(spawn: WardenSpawned): string {
+export function reporterOf(
+  spawn: Pick<WardenSpawned, 'reported_by_characters' | 'reported_by_discord_user_id' | 'reported_by_name'>,
+): string {
   const characters = spawn.reported_by_characters.map((name) => escapeMarkdown(name)).join(', ');
   const who = spawn.reported_by_discord_user_id
     ? `<@${spawn.reported_by_discord_user_id}>`

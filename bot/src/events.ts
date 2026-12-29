@@ -86,7 +86,64 @@ export interface DuelExpired {
   discord_message_id: string | null;
 }
 
+/** A player reported a Nemesis boss. */
+export interface BossSpawned {
+  spawn_id: string;
+  boss: { name: string; image_url: string | null };
+  server_name: string;
+  /** As reported, else the boss's known spot(s). */
+  location: string | null;
+  additional_info: string | null;
+  reported_by_discord_user_id: string | null;
+  reported_by_characters: string[];
+  reported_by_name: string | null;
+  /** The only server that gets the alert; null = every server the reporter is on. */
+  discord_guild_id: string | null;
+  /** Reported by tagging the boss's role: the alert is the embed alone and pings nobody. */
+  role_tagged: boolean;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface BossKilled {
+  spawn_id: string;
+  server_name: string;
+  killed_by_discord_user_id: string | null;
+  killed_by_name: string | null;
+}
+
+/** The reporter or an admin clicked [Remind] on the website, or (no `requested_by`) a day has passed. */
+export interface LootReminder {
+  spawn_id: string;
+  server_name: string;
+  requested_by_discord_user_id: string | null;
+}
+
+/** An admin took a player's boss role over missing loot screenshots, or they have it back. */
+export interface BossRoleChanged {
+  guild_id: string;
+  server_name: string;
+  discord_user_id: string;
+  taken: boolean;
+  /** The screenshots that bring it back. */
+  owed: { spawn_id: string; boss: string; killed_at: string }[];
+}
+
+/** Staff deleted the report. */
+export type BossDeleted = BossExpired;
+
+export interface BossExpired {
+  spawn_id: string;
+  server_name: string;
+}
+
 export type WardenEvent =
+  | { event: 'boss.spawned'; occurred_at: string; data: BossSpawned }
+  | { event: 'boss.killed'; occurred_at: string; data: BossKilled }
+  | { event: 'boss.expired'; occurred_at: string; data: BossExpired }
+  | { event: 'boss.deleted'; occurred_at: string; data: BossDeleted }
+  | { event: 'boss.loot_reminder'; occurred_at: string; data: LootReminder }
+  | { event: 'boss.role_changed'; occurred_at: string; data: BossRoleChanged }
   | { event: 'warden.spawned'; occurred_at: string; data: WardenSpawned }
   | { event: 'warden.expired'; occurred_at: string; data: WardenExpired }
   | { event: 'warden.killed'; occurred_at: string; data: WardenKilled }
@@ -253,6 +310,75 @@ export function parseEvent(raw: string): WardenEvent {
           discord_channel_id: optionalString(data, 'discord_channel_id'),
           discord_message_id: optionalString(data, 'discord_message_id'),
         },
+      };
+    case 'boss.spawned': {
+      if (!isObject(data.boss)) {
+        throw new InvalidEventError('Missing "boss" object');
+      }
+      return {
+        event: 'boss.spawned',
+        occurred_at: occurredAt,
+        data: {
+          spawn_id: expectString(data, 'spawn_id'),
+          boss: { name: expectString(data.boss, 'name'), image_url: optionalString(data.boss, 'image_url') },
+          server_name: expectString(data, 'server_name'),
+          location: optionalString(data, 'location'),
+          additional_info: optionalString(data, 'additional_info'),
+          reported_by_discord_user_id: optionalString(data, 'reported_by_discord_user_id'),
+          reported_by_characters: Array.isArray(data.reported_by_characters)
+            ? data.reported_by_characters.filter((name): name is string => typeof name === 'string' && name !== '')
+            : [],
+          reported_by_name: optionalString(data, 'reported_by_name'),
+          discord_guild_id: optionalString(data, 'discord_guild_id'),
+          role_tagged: data.role_tagged === true,
+          created_at: expectString(data, 'created_at'),
+          expires_at: expectString(data, 'expires_at'),
+        },
+      };
+    }
+    case 'boss.killed':
+      return {
+        event: 'boss.killed',
+        occurred_at: occurredAt,
+        data: {
+          spawn_id: expectString(data, 'spawn_id'),
+          server_name: expectString(data, 'server_name'),
+          killed_by_discord_user_id: optionalString(data, 'killed_by_discord_user_id'),
+          killed_by_name: optionalString(data, 'killed_by_name'),
+        },
+      };
+    case 'boss.loot_reminder':
+      return {
+        event: 'boss.loot_reminder',
+        occurred_at: occurredAt,
+        data: {
+          spawn_id: expectString(data, 'spawn_id'),
+          server_name: expectString(data, 'server_name'),
+          requested_by_discord_user_id: optionalString(data, 'requested_by_discord_user_id'),
+        },
+      };
+    case 'boss.role_changed':
+      return {
+        event: 'boss.role_changed',
+        occurred_at: occurredAt,
+        data: {
+          guild_id: expectString(data, 'guild_id'),
+          server_name: expectString(data, 'server_name'),
+          discord_user_id: expectString(data, 'discord_user_id'),
+          taken: data.taken === true,
+          owed: (Array.isArray(data.owed) ? (data.owed as Record<string, unknown>[]) : []).map((o) => ({
+            spawn_id: expectString(o, 'spawn_id'),
+            boss: expectString(o, 'boss'),
+            killed_at: expectString(o, 'killed_at'),
+          })),
+        },
+      };
+    case 'boss.expired':
+    case 'boss.deleted':
+      return {
+        event: payload.event,
+        occurred_at: occurredAt,
+        data: { spawn_id: expectString(data, 'spawn_id'), server_name: expectString(data, 'server_name') },
       };
     default:
       throw new InvalidEventError(`Unknown event type "${String(payload.event)}"`);

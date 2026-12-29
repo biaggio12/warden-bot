@@ -31,6 +31,10 @@ import {
   type PresenceList,
   type KillTarget,
 } from './messages.js';
+import { bossCommand, type BossCommand } from './bossCommand.js';
+import { parseBossButton } from './bossMessages.js';
+import type { LootDesk } from './loot.js';
+import { lootCommand, parseLootId } from './lootMessages.js';
 import { DuelCommands, duelCommand, parseDuelButtonId, pointsCommand } from './duels.js';
 import { maintenanceCommand, type MaintenanceCommand } from './maintenance.js';
 import type { MonsterCatalog } from './monsterCatalog.js';
@@ -48,6 +52,8 @@ export const commands = [
       option.setName('code').setDescription('Code from the Warden Tracker web app (Characters tab)').setRequired(true).setMaxLength(16),
     ),
   reportCommand,
+  bossCommand,
+  lootCommand,
   maintenanceCommand,
   duelCommand,
   pointsCommand,
@@ -69,6 +75,8 @@ export class InteractionHandler {
     private readonly presence = new AlertPresence(),
     channels = new AlertChannels(async () => [], channelPrefix),
     private readonly maintenance: MaintenanceCommand | null = null,
+    private readonly bosses: BossCommand | null = null,
+    private readonly loot: LootDesk | null = null,
   ) {
     this.report = new ReportCommand(api, catalog, channelPrefix, channels);
     this.duels = new DuelCommands(api);
@@ -79,6 +87,9 @@ export class InteractionHandler {
       if (interaction.commandName === 'warden') {
         await this.report.autocomplete(interaction).catch((error) => console.warn('[interaction] Autocomplete failed:', error));
       }
+      if (interaction.commandName === 'nemesis') {
+        await this.bosses?.autocomplete(interaction).catch((error) => console.warn('[interaction] Autocomplete failed:', error));
+      }
       return;
     }
     try {
@@ -86,6 +97,14 @@ export class InteractionHandler {
         await this.handleLink(interaction);
       } else if (interaction.isChatInputCommand() && interaction.commandName === 'warden') {
         await this.report.execute(interaction);
+      } else if (this.bosses && interaction.isChatInputCommand() && interaction.commandName === 'nemesis') {
+        await this.bosses.execute(interaction);
+      } else if (this.bosses && interaction.isButton() && parseBossButton(interaction.customId)) {
+        await this.bosses.handleButton(interaction, parseBossButton(interaction.customId)!);
+      } else if (this.loot && interaction.isChatInputCommand() && interaction.commandName === 'loot') {
+        await this.loot.execute(interaction);
+      } else if (this.loot && (interaction.isMessageComponent() || interaction.isModalSubmit()) && parseLootId(interaction.customId)) {
+        await this.loot.handle(interaction, parseLootId(interaction.customId)!);
       } else if (interaction.isChatInputCommand() && interaction.commandName === 'maintenance') {
         await (this.maintenance
           ? this.maintenance.execute(interaction)
