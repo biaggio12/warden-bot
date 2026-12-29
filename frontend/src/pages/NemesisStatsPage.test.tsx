@@ -24,6 +24,16 @@ it('shows the boss reports of the chosen period', async () => {
   expect(screen.getByText('Rival')).toBeInTheDocument();
   expect(screen.queryByText('Points')).not.toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole('radio', { name: 'All time' }));
-  expect(endpoints.bossStats).toHaveBeenLastCalledWith('all');
+  await userEvent.click(screen.getByRole('radio', { name: '7 days' }));
+  expect(vi.mocked(endpoints.bossStats).mock.lastCall?.[0]).toBe('7d');
+});
+
+it('loads the custom range chosen on the Warden side', async () => {
+  localStorage.setItem('warden-tracker.stats-period', 'custom');
+  localStorage.setItem('warden-tracker.stats-range', JSON.stringify({ from: '2026-12-01', to: '2026-12-10' }));
+  render(<NemesisStatsPage />);
+
+  expect(await screen.findByText('Tyrn')).toBeInTheDocument();
+  expect(screen.getByLabelText('From')).toHaveValue('2026-12-01');
+  expect(endpoints.bossStats).toHaveBeenLastCalledWith('custom', { from: '2026-12-01', to: '2026-12-10' });
 });

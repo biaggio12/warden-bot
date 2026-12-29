@@ -1,14 +1,12 @@
-import { useState } from 'react';
 import { endpoints } from '../api/endpoints';
-import type { StatsPeriod } from '../api/types';
 import { PageHead } from '../components/PageHead';
 import { useAsync } from '../lib/useAsync';
-import { DailyChart, Leaderboard, PeriodPicker, StatTile, TopList, readPeriod, savePeriod } from './StatsPage';
+import { DailyChart, Leaderboard, StatTile, TopList, useStatsPeriod } from './StatsPage';
 
 /** The Nemesis side of the Stats tab. Boss reports earn no points, so there is no points ranking. */
 export default function NemesisStatsPage() {
-  const [period, setPeriod] = useState<StatsPeriod>(readPeriod);
-  const stats = useAsync(() => endpoints.bossStats(period), [period]);
+  const { period, range, picker } = useStatsPeriod();
+  const stats = useAsync(() => endpoints.bossStats(period, range), [period, range.from, range.to]);
   const data = stats.data;
 
   return (
@@ -16,15 +14,7 @@ export default function NemesisStatsPage() {
       <PageHead
         title="Nemesis stats"
         lead="Who reports the most Nemesis bosses, and which ones turn up."
-        aside={
-          <PeriodPicker
-            value={period}
-            onChange={(next) => {
-              savePeriod(next);
-              setPeriod(next);
-            }}
-          />
-        }
+        aside={picker}
       />
 
       {stats.error && !data && <p className="panel p-4 text-hp">{stats.error.message}</p>}
@@ -42,9 +32,10 @@ export default function NemesisStatsPage() {
             />
           </dl>
 
-          <DailyChart days={data.reports_per_day} period={period} />
+          <DailyChart days={data.reports_per_day} />
 
           <Leaderboard
+            id="nemesis-stats-reporters"
             title="Top reporters"
             rows={data.leaderboard.map((row) => ({ ...row, value: row.reports }))}
             unit={['report', 'reports']}
@@ -52,8 +43,8 @@ export default function NemesisStatsPage() {
           />
 
           <div className="grid gap-8 md:grid-cols-2">
-            <TopList title="Most reported bosses" rows={data.top_bosses} />
-            <TopList title="Top worlds" rows={data.top_worlds} />
+            <TopList id="nemesis-stats-bosses" title="Most reported bosses" rows={data.top_bosses} />
+            <TopList id="nemesis-stats-worlds" title="Top worlds" rows={data.top_worlds} />
           </div>
         </div>
       )}

@@ -29,6 +29,8 @@ export interface WardenSpawn {
   expires_at: string;
   /** In the active list: the viewer's characters on that world, still needing the monster or not. */
   your_characters?: { missing: string[]; done: string[] };
+  /** In the active list: how many players clicked [OMW] on its Discord alerts. */
+  on_my_way?: number;
 }
 
 /** A boss of the Bosstiary's Nemesis class. */
@@ -160,7 +162,14 @@ export interface AuthResponse {
   user: Me;
 }
 
-export type StatsPeriod = '7d' | '30d' | 'all';
+/** 'all' is no longer offered in the UI (a custom range replaced it) but is kept for the API and the bot. */
+export type StatsPeriod = '7d' | '30d' | 'all' | 'custom';
+
+/** A custom Stats window: UTC days (YYYY-MM-DD), both inclusive. */
+export interface StatsRange {
+  from: string;
+  to: string;
+}
 
 export interface CountRow {
   label: string;
@@ -169,6 +178,9 @@ export interface CountRow {
 
 export interface Stats {
   period: StatsPeriod;
+  /** The window of a custom period (UTC days, inclusive); null otherwise. */
+  from?: string | null;
+  to?: string | null;
   totals: { reports: number; reporters: number; monsters: number; active_now: number };
   reports_per_day: { date: string; count: number }[];
   top_monsters: CountRow[];
@@ -192,6 +204,9 @@ export interface Stats {
 /** The Nemesis side of the Stats tab; boss reports earn no points. */
 export interface BossStats {
   period: StatsPeriod;
+  /** The window of a custom period (UTC days, inclusive); null otherwise. */
+  from?: string | null;
+  to?: string | null;
   totals: { reports: number; killed: number; active_now: number };
   reports_per_day: Stats['reports_per_day'];
   top_bosses: CountRow[];
@@ -359,6 +374,9 @@ export type ReportOutcome = 'counted' | 'waiting' | 'unconfirmed' | 'duplicate';
 
 export interface MyReports {
   period: StatsPeriod;
+  /** The window of a custom period (UTC days, inclusive); null otherwise. */
+  from?: string | null;
+  to?: string | null;
   /** Points from reports in the period (duel stakes not included). */
   points: number;
   outcomes: Record<ReportOutcome, number>;
