@@ -1,18 +1,26 @@
 import { useId, useMemo, useState } from 'react';
-import type { Monster } from '../api/types';
 import MonsterImage from './MonsterImage';
 
-interface Props {
-  monsters: Monster[];
-  value: Monster | null;
-  onChange: (monster: Monster | null) => void;
+/** A bestiary monster or a boss (which has no category). */
+interface Creature {
+  id: number;
+  name: string;
+  image_url: string | null;
+  category?: string;
+}
+
+interface Props<T extends Creature> {
+  monsters: T[];
+  value: T | null;
+  onChange: (monster: T | null) => void;
+  placeholder?: string;
   invalid?: boolean;
 }
 
 const MAX_RESULTS = 8;
 
 /** Autocomplete over the monster dictionary; only a picked suggestion counts as a value. */
-export default function MonsterCombobox({ monsters, value, onChange, invalid }: Props) {
+export default function MonsterCombobox<T extends Creature>({ monsters, value, onChange, invalid, placeholder = 'Start typing, e.g. Dragon…' }: Props<T>) {
   const listId = useId();
   const [text, setText] = useState(value?.name ?? '');
   const [open, setOpen] = useState(false);
@@ -26,7 +34,7 @@ export default function MonsterCombobox({ monsters, value, onChange, invalid }: 
     return [...starts, ...contains].slice(0, MAX_RESULTS);
   }, [monsters, text]);
 
-  function pick(monster: Monster) {
+  function pick(monster: T) {
     onChange(monster);
     setText(monster.name);
     setOpen(false);
@@ -41,7 +49,7 @@ export default function MonsterCombobox({ monsters, value, onChange, invalid }: 
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={open && matches[active] ? `${listId}-${matches[active].id}` : undefined}
-        placeholder="Start typing, e.g. Dragon…"
+        placeholder={placeholder}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -87,7 +95,7 @@ export default function MonsterCombobox({ monsters, value, onChange, invalid }: 
             >
               <MonsterImage src={monster.image_url} className="h-8 w-8" />
               <span className="flex-1 font-medium">{monster.name}</span>
-              <span className="text-xs text-muted">{monster.category}</span>
+              {monster.category && <span className="text-xs text-muted">{monster.category}</span>}
             </li>
           ))}
         </ul>

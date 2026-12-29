@@ -20,6 +20,11 @@ final readonly class UpdatePresenceRequest
         #[Assert\Count(max: 1000)]
         #[Assert\All([new Assert\Type('string'), new Assert\Regex('/^\d{5,32}$/', message: 'Invalid Discord user id.')])]
         public array $onSite = [],
+
+        /** @var array<string, string> Discord user id => name; only kept for boss alerts */
+        #[Assert\Count(max: 1000)]
+        #[Assert\All([new Assert\Type('string'), new Assert\Length(max: 64)])]
+        public array $names = [],
     ) {
     }
 }

@@ -23,6 +23,10 @@ framework:
             App\Message\BotBackOnlineEvent: discord_events
             App\Message\DuelFinishedEvent: discord_events
             App\Message\DuelExpiredEvent: discord_events
+            App\Message\BossSpawnedEvent: discord_events
+            App\Message\BossKilledEvent: discord_events
+            App\Message\BossExpiredEvent: discord_events
+            App\Message\BossDeletedEvent: discord_events
 
 when@test:
     framework:

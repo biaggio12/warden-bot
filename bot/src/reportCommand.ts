@@ -42,7 +42,7 @@ export class ReportCommand {
   constructor(
     private readonly api: ApiClient,
     private readonly catalog: MonsterCatalog,
-    private readonly channelPrefix: string,
+    channelPrefix: string,
     private readonly channels = new AlertChannels(async () => [], channelPrefix),
   ) {}
 
@@ -56,13 +56,8 @@ export class ReportCommand {
       throw new UserError(`Unknown monster "${monsterInput}". Pick one from the suggestions.`);
     }
 
-    const cityInput = interaction.options.getString('city', true);
-    const city = (await this.catalog.cities.get()).find((c) => c.toLowerCase() === cityInput.trim().toLowerCase());
-    if (!city) {
-      throw new UserError(`Unknown city "${cityInput}". Pick one from the suggestions.`);
-    }
-
-    const world = await this.resolveWorld(interaction);
+    const city = await resolveCity(interaction, this.catalog);
+    const world = await resolveReportWorld(interaction, this.api, this.catalog, this.channels);
     const spawn = await this.api.reportSpawn(userId, {
       monster_id: monster.id,
       server_name: world,
@@ -97,31 +92,45 @@ export class ReportCommand {
 
     await interaction.respond(choices.slice(0, 25));
   }
-
-  /**
-   * The world whose alerts this channel gets (chosen on the website, or in the name like
-   * #wardens-monza), else the world where the player has the most characters (ties:
-   * alphabetical) - the same rule as the web app's form.
-   */
-  private async resolveWorld(interaction: ChatInputCommandInteraction): Promise<string> {
-    const channel =
-      interaction.channel && 'name' in interaction.channel
-        ? { id: interaction.channel.id, name: interaction.channel.name ?? '', guild: { id: interaction.guildId ?? '' } }
-        : null;
-    const fromChannel = channel ? await this.channels.worldOf(channel, await this.catalog.worlds.get()) : null;
-    if (fromChannel) {
-      return fromChannel;
-    }
-
-    const counts = new Map<string, number>();
-    for (const character of await this.api.getCharacters(interaction.user.id)) {
-      if (character.server_name) counts.set(character.server_name, (counts.get(character.server_name) ?? 0) + 1);
-    }
-    const [world] = [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0] ?? [];
-    if (!world) {
-      throw new UserError(`You have no characters yet. Add one in the web app, or use /warden in a #${this.channelPrefix}<world> channel.`);
-    }
-    return world;
-  }
 }
 
+/** The report's `city` option, as the API spells it. */
+export async function resolveCity(interaction: ChatInputCommandInteraction, catalog: MonsterCatalog): Promise<string> {
+  const input = interaction.options.getString('city', true);
+  const city = (await catalog.cities.get()).find((c) => c.toLowerCase() === input.trim().toLowerCase());
+  if (!city) {
+    throw new UserError(`Unknown city "${input}". Pick one from the suggestions.`);
+  }
+  return city;
+}
+
+/**
+ * The world whose alerts this channel gets (chosen on the website, or in the name like
+ * #wardens-monza), else the world where the player has the most characters (ties:
+ * alphabetical) - the same rule as the web app's form.
+ */
+export async function resolveReportWorld(
+  interaction: ChatInputCommandInteraction,
+  api: ApiClient,
+  catalog: MonsterCatalog,
+  channels: AlertChannels,
+): Promise<string> {
+  const channel =
+    interaction.channel && 'name' in interaction.channel
+      ? { id: interaction.channel.id, name: interaction.channel.name ?? '', guild: { id: interaction.guildId ?? '' } }
+      : null;
+  const fromChannel = channel ? await channels.worldOf(channel, await catalog.worlds.get()) : null;
+  if (fromChannel) {
+    return fromChannel;
+  }
+
+  const counts = new Map<string, number>();
+  for (const character of await api.getCharacters(interaction.user.id)) {
+    if (character.server_name) counts.set(character.server_name, (counts.get(character.server_name) ?? 0) + 1);
+  }
+  const [world] = [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0] ?? [];
+  if (!world) {
+    throw new UserError(`You have no characters yet. Add one in the web app, or use /${interaction.commandName} in a #${channels.prefix}<world> channel.`);
+  }
+  return world;
+}

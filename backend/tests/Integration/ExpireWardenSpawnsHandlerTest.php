@@ -55,7 +55,7 @@ final class ExpireWardenSpawnsHandlerTest extends KernelTestCase
         $schedule = static::getContainer()->get(WardenTtlSchedule::class)->getSchedule();
         $messages = $schedule->getRecurringMessages();
 
-        self::assertCount(3, $messages);
+        self::assertCount(4, $messages);
         self::assertStringContainsString('60', (string) $messages[0]->getTrigger());
         // Duels are expired and scored every minute too.
         self::assertInstanceOf(ResolveDuels::class, iterator_to_array($messages[1]->getMessages(new MessageContext('default', 'id', $messages[1]->getTrigger(), new \DateTimeImmutable())))[0] ?? null);

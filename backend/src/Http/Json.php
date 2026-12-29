@@ -2,6 +2,8 @@
 
 namespace App\Http;
 
+use App\Entity\Boss;
+use App\Entity\BossSpawn;
 use App\Entity\Character;
 use App\Entity\Monster;
 use App\Entity\User;
@@ -79,6 +81,34 @@ final class Json
             'reported_by' => $reportedBy,
             // Only the reporter may mark it as gone.
             'is_yours' => $spawn->isReportedBy($viewer),
+            'status' => $spawn->getStatus()->value,
+            'created_at' => self::date($spawn->getCreatedAt()),
+            'expires_at' => self::date($spawn->getExpiresAt()),
+        ];
+    }
+
+    /**
+     * @return array{id: ?int, name: string, spots: list<string>, image_url: ?string}
+     */
+    public static function boss(Boss $boss): array
+    {
+        return ['id' => $boss->getId(), 'name' => $boss->getName(), 'spots' => $boss->getSpots(), 'image_url' => $boss->getImageUrl()];
+    }
+
+    /**
+     * @param array{characters: list<string>, discord_name: ?string} $reportedBy see ReporterInfo
+     *
+     * @return array<string, mixed>
+     */
+    public static function bossSpawn(BossSpawn $spawn, array $reportedBy): array
+    {
+        return [
+            'id' => $spawn->getId()->toRfc4122(),
+            'boss' => self::boss($spawn->getBoss()),
+            'server_name' => $spawn->getServerName(),
+            'location' => $spawn->getLocation(),
+            'additional_info' => $spawn->getAdditionalInfo(),
+            'reported_by' => $reportedBy,
             'status' => $spawn->getStatus()->value,
             'created_at' => self::date($spawn->getCreatedAt()),
             'expires_at' => self::date($spawn->getExpiresAt()),

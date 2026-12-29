@@ -2,6 +2,10 @@
 
 namespace App\Messenger;
 
+use App\Message\BossDeletedEvent;
+use App\Message\BossExpiredEvent;
+use App\Message\BossKilledEvent;
+use App\Message\BossSpawnedEvent;
 use App\Message\BotBackOnlineEvent;
 use App\Message\BotMaintenanceEvent;
 use App\Message\DuelExpiredEvent;
@@ -30,6 +34,10 @@ final class JsonEventSerializer implements SerializerInterface
     public const BACK_ONLINE = 'bot.back_online';
     public const DUEL_FINISHED = 'duel.finished';
     public const DUEL_EXPIRED = 'duel.expired';
+    public const BOSS_SPAWNED = 'boss.spawned';
+    public const BOSS_KILLED = 'boss.killed';
+    public const BOSS_EXPIRED = 'boss.expired';
+    public const BOSS_DELETED = 'boss.deleted';
 
     public function encode(Envelope $envelope): array
     {
@@ -97,6 +105,34 @@ final class JsonEventSerializer implements SerializerInterface
                 'opponent_discord_user_id' => $message->opponentDiscordUserId,
                 'discord_channel_id' => $message->discordChannelId,
                 'discord_message_id' => $message->discordMessageId,
+            ]],
+            $message instanceof BossSpawnedEvent => [self::BOSS_SPAWNED, [
+                'spawn_id' => $message->spawnId,
+                'boss' => ['name' => $message->bossName, 'image_url' => $message->bossImageUrl],
+                'server_name' => $message->serverName,
+                'location' => $message->location,
+                'additional_info' => $message->additionalInfo,
+                'reported_by_discord_user_id' => $message->reportedByDiscordUserId,
+                'reported_by_characters' => $message->reportedByCharacters,
+                'reported_by_name' => $message->reportedByName,
+                'discord_guild_id' => $message->discordGuildId,
+                'role_tagged' => $message->roleTagged,
+                'created_at' => self::formatDate($message->createdAt),
+                'expires_at' => self::formatDate($message->expiresAt),
+            ]],
+            $message instanceof BossKilledEvent => [self::BOSS_KILLED, [
+                'spawn_id' => $message->spawnId,
+                'server_name' => $message->serverName,
+                'killed_by_discord_user_id' => $message->killedByDiscordUserId,
+                'killed_by_name' => $message->killedByName,
+            ]],
+            $message instanceof BossExpiredEvent => [self::BOSS_EXPIRED, [
+                'spawn_id' => $message->spawnId,
+                'server_name' => $message->serverName,
+            ]],
+            $message instanceof BossDeletedEvent => [self::BOSS_DELETED, [
+                'spawn_id' => $message->spawnId,
+                'server_name' => $message->serverName,
             ]],
             default => throw new \InvalidArgumentException(\sprintf('Message "%s" is not an integration event.', $message::class)),
         };
@@ -185,6 +221,29 @@ final class JsonEventSerializer implements SerializerInterface
                     discordChannelId: $data['discord_channel_id'] ?? null,
                     discordMessageId: $data['discord_message_id'] ?? null,
                 ),
+                self::BOSS_SPAWNED => new BossSpawnedEvent(
+                    spawnId: $data['spawn_id'],
+                    bossName: $data['boss']['name'],
+                    bossImageUrl: $data['boss']['image_url'] ?? null,
+                    serverName: $data['server_name'],
+                    location: $data['location'] ?? null,
+                    additionalInfo: $data['additional_info'] ?? null,
+                    reportedByDiscordUserId: $data['reported_by_discord_user_id'] ?? null,
+                    reportedByCharacters: $data['reported_by_characters'] ?? [],
+                    reportedByName: $data['reported_by_name'] ?? null,
+                    discordGuildId: $data['discord_guild_id'] ?? null,
+                    createdAt: new \DateTimeImmutable($data['created_at']),
+                    expiresAt: new \DateTimeImmutable($data['expires_at']),
+                    roleTagged: $data['role_tagged'] ?? false,
+                ),
+                self::BOSS_KILLED => new BossKilledEvent(
+                    spawnId: $data['spawn_id'],
+                    serverName: $data['server_name'],
+                    killedByDiscordUserId: $data['killed_by_discord_user_id'] ?? null,
+                    killedByName: $data['killed_by_name'] ?? null,
+                ),
+                self::BOSS_EXPIRED => new BossExpiredEvent($data['spawn_id'], $data['server_name']),
+                self::BOSS_DELETED => new BossDeletedEvent($data['spawn_id'], $data['server_name']),
                 default => throw new MessageDecodingFailedException('Unknown event type.'),
             };
         } catch (\JsonException|\TypeError|\ErrorException $e) {

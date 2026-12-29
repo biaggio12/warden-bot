@@ -21,6 +21,10 @@ export interface Config {
   pingCleanupMs: number;
   /** Roles pinged with every alert, on the servers that have them (others skip them). */
   pingRoleIds: string[];
+  /** Nemesis boss alerts go to text channels named `<prefix><world>`, e.g. #nemesis-monza. */
+  bossChannelPrefix: string;
+  /** Pinged by a boss alert on servers without a role named after that boss. */
+  bossRoleIds: string[];
   /** When the daily summary of the last 24 hours is posted ("HH:MM"); null = off. */
   summaryTime: [number, number] | null;
   /** Time zone of summaryTime, e.g. Europe/Warsaw. */
@@ -109,6 +113,8 @@ export function loadConfig(): Config {
     deleteExpired: flag('DISCORD_DELETE_EXPIRED', true),
     pingCleanupMs: Number(optional('DISCORD_PING_CLEANUP_SECONDS') ?? 1) * 1000,
     pingRoleIds: discordIds('DISCORD_PING_ROLE_IDS'),
+    bossChannelPrefix: optional('NEMESIS_CHANNEL_PREFIX') ?? 'nemesis-',
+    bossRoleIds: discordIds('DISCORD_NEMESIS_ROLE_IDS'),
     summaryTime: summaryTime(),
     summaryTimeZone: summaryTimeZone(),
     summaryWeekly: flag('DISCORD_SUMMARY_WEEKLY', true),

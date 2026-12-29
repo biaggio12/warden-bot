@@ -5,6 +5,9 @@ import { ELEMENTS, ELEMENT_EMOJI_NAMES, setElementEmojis } from './monsterStats.
 import { AlertChannels } from './alertChannels.js';
 import { AlertPresence } from './alertPresence.js';
 import { ApiClient } from './api.js';
+import { BossCommand } from './bossCommand.js';
+import { BossMentions } from './bossMentions.js';
+import { BossNotifier } from './bossNotifier.js';
 import { loadConfig, type Config } from './config.js';
 import { EventConsumer } from './consumer.js';
 import { DailySummary, summaryWindows } from './dailySummary.js';
@@ -33,7 +36,7 @@ async function main(): Promise<void> {
 
   let client: Client | null = null;
   if (config.discordToken) {
-    client = new Client({ intents: [GatewayIntentBits.Guilds] });
+    client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages] });
   } else {
     console.warn('[discord] DISCORD_TOKEN is empty - running in dry-run mode (events are only logged)');
   }
@@ -57,9 +60,28 @@ async function main(): Promise<void> {
     `[notify] DMs ${config.directMessages ? 'enabled' : 'disabled'}; expired alerts are ${config.deleteExpired ? 'deleted' : 'kept with disabled buttons'}`,
   );
 
+  // Bosses have their own channels and [OMW] lists.
+  const bossPresence = new AlertPresence({
+    load: (spawnId, messageId) => api.getBossPresence(spawnId, messageId),
+    save: (spawnId, messageId, lists) => {
+      // Whoever clicked since the start is in the cache; the backend keeps the names it already has.
+      const known = [...lists.onMyWay, ...lists.onSite].flatMap((id) => client?.users.cache.get(id) ?? []);
+      return api.saveBossPresence(spawnId, messageId, lists, Object.fromEntries(known.map((user) => [user.id, user.displayName])));
+    },
+  });
+  const bossChannels = new AlertChannels(() => api.getBossChannels(), config.bossChannelPrefix);
+  const bossNotifier = new BossNotifier(client, {
+    channels: bossChannels,
+    fallbackRoleIds: config.bossRoleIds,
+    deleteExpired: config.deleteExpired,
+    presence: bossPresence,
+  });
+
   if (client) {
     const maintenance = new MaintenanceCommand(config.adminDiscordIds, (message) => notifier.broadcast(message, 'maintenance'));
-    const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance);
+    const bossCommand = new BossCommand(api, catalog, bossChannels, bossPresence);
+    const bossMentions = new BossMentions(api, catalog, bossCommand.bosses, bossChannels, config.frontendUrl);
+    const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance, bossCommand);
     if (config.adminDiscordIds.length === 0) {
       console.warn('[maintenance] ADMIN_DISCORD_IDS is empty: nobody can use /maintenance');
     }
@@ -70,9 +92,13 @@ async function main(): Promise<void> {
         console.error('[discord] Slash command registration failed:', error),
       );
       notifier.sweepChannels().catch((error) => console.error('[sweep] Failed:', error));
+      bossNotifier.sweepChannels().catch((error) => console.error('[boss] Sweep failed:', error));
       loadElementEmojis(ready).catch((error) => console.error('[emojis] Failed:', error));
     });
     client.on(Events.InteractionCreate, (interaction) => void interactions.handle(interaction));
+    client.on(Events.MessageCreate, (message) => {
+      bossMentions.handle(message).catch((error) => console.error('[boss] Mention failed:', error));
+    });
     client.on(Events.Error, (error) => {
       console.error('[discord] Client error:', error);
       Sentry.captureException(error);
@@ -85,6 +111,14 @@ async function main(): Promise<void> {
       await duels.onFinished(event.data);
     } else if (event.event === 'duel.expired') {
       await duels.onExpired(event.data);
+    } else if (event.event === 'boss.spawned') {
+      await bossNotifier.onSpawned(event.data);
+    } else if (event.event === 'boss.killed') {
+      await bossNotifier.onKilled(event.data);
+    } else if (event.event === 'boss.expired') {
+      await bossNotifier.onExpired(event.data);
+    } else if (event.event === 'boss.deleted') {
+      await bossNotifier.onDeleted(event.data);
     } else if (event.event === 'warden.spawned') {
       await notifier.onSpawned(event.data);
     } else if (event.event === 'warden.killed') {
@@ -158,6 +192,7 @@ async function main(): Promise<void> {
     watchdog.stop();
     summary?.stop();
     notifier.dispose();
+    bossNotifier.dispose();
     health.close();
     await consumer.stop();
     await client?.destroy();

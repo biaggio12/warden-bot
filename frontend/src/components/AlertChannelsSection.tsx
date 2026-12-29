@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { endpoints } from '../api/endpoints';
-import type { AlertChannelSettings, DiscordChannel } from '../api/types';
+import type { AlertChannelSettings, AlertKind, DiscordChannel } from '../api/types';
 import { useAsync } from '../lib/useAsync';
 import { useToast } from './Toast';
 
@@ -11,10 +11,10 @@ type Server = AlertChannelSettings['servers'][number];
  * the channels from Discord; a choice is kept by channel id, so the channel can have any
  * name. A world without a choice uses the channel named <prefix><world>.
  */
-export default function AlertChannelsSection({ onChange }: { onChange?: () => void }) {
+export default function AlertChannelsSection({ kind = 'warden', onChange }: { kind?: AlertKind; onChange?: () => void }) {
   const toast = useToast();
   const [refresh, setRefresh] = useState(0);
-  const settings = useAsync(() => endpoints.admin.alertChannels(refresh > 0), [refresh]);
+  const settings = useAsync(() => endpoints.admin.alertChannels(refresh > 0, kind), [refresh, kind]);
   const [busy, setBusy] = useState(false);
 
   async function save(change: () => Promise<AlertChannelSettings>, done: string) {
@@ -37,7 +37,7 @@ export default function AlertChannelsSection({ onChange }: { onChange?: () => vo
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm text-muted">
-            Pick the channel that gets each world&apos;s alerts. Worlds without a choice use #{data?.prefix ?? 'wardens-'}&lt;world&gt;. The bot picks up changes within a minute.
+            Pick the channel that gets each world&apos;s {kind === 'boss' ? 'Nemesis boss ' : ''}alerts. Worlds without a choice use #{data?.prefix ?? (kind === 'boss' ? 'nemesis-' : 'wardens-')}&lt;world&gt;. The bot picks up changes within a minute.
           </p>
         </div>
         <button type="button" className="btn" disabled={settings.loading || busy} onClick={() => setRefresh((n) => n + 1)}>
@@ -59,11 +59,11 @@ export default function AlertChannelsSection({ onChange }: { onChange?: () => vo
               settings={data}
               busy={busy}
               onSet={(world, channel) =>
-                save(() => endpoints.admin.setAlertChannel(server.id, world, channel.id), `${world} alerts on ${server.name} now go to #${channel.name}.`)
+                save(() => endpoints.admin.setAlertChannel(server.id, world, channel.id, kind), `${world} alerts on ${server.name} now go to #${channel.name}.`)
               }
               onReset={(world) =>
                 save(
-                  () => endpoints.admin.resetAlertChannel(server.id, world),
+                  () => endpoints.admin.resetAlertChannel(server.id, world, kind),
                   `${world} alerts on ${server.name} go to #${data.prefix}${world.toLowerCase()} again.`,
                 )
               }

@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Enum\AlertKind;
 use App\Http\DateWindow;
 use App\Http\Json;
 use Doctrine\DBAL\ArrayParameterType;
@@ -28,11 +29,13 @@ final readonly class SpawnHistory
     /**
      * One page of reports, newest first; `$before` is the id of the last report of the
      * previous page (ids are UUIDv7, so they sort by time). `$reporterId` keeps one player's
-     * reports, `$window` those made in its dates.
+     * reports, `$window` those made in its dates. For bosses `$monsterId` is the boss, the
+     * list is under `boss_spawns`, and `on_site` / `on_my_way` name the players instead of the
+     * count in `responded` (0).
      *
-     * @return array{warden_spawns: list<array<string, mixed>>, next_before: ?string}
+     * @return array<string, mixed> `warden_spawns` (or `boss_spawns`) and `next_before`
      */
-    public function page(?string $serverName, ?int $monsterId, ?string $before, ?int $reporterId = null, ?DateWindow $window = null, int $limit = self::PAGE): array
+    public function page(?string $serverName, ?int $monsterId, ?string $before, ?int $reporterId = null, ?DateWindow $window = null, int $limit = self::PAGE, AlertKind $kind = AlertKind::Warden): array
     {
         $where = ['1 = 1'];
         $params = ['now' => $this->now()];
@@ -41,7 +44,7 @@ final readonly class SpawnHistory
             $params['server'] = $serverName;
         }
         if (null !== $monsterId) {
-            $where[] = 's.monster_id = :monster';
+            $where[] = 'm.id = :monster';
             $params['monster'] = $monsterId;
         }
         if (null !== $before) {
@@ -58,17 +61,18 @@ final readonly class SpawnHistory
             $params += $windowParams;
         }
 
+        $responded = AlertKind::Boss === $kind ? '0' : '(SELECT COUNT(DISTINCT p.player) FROM (
+                        SELECT json_array_elements_text(wp.on_my_way) AS player FROM warden_spawn_presence wp WHERE wp.spawn_id = s.id
+                        UNION SELECT json_array_elements_text(wp.on_site) FROM warden_spawn_presence wp WHERE wp.spawn_id = s.id
+                    ) p)';
         $rows = $this->db->fetchAllAssociative(
-            "SELECT s.id, s.server_name, s.city, s.location_description, s.created_at, s.expires_at, s.reported_by_user_id,
+            "SELECT s.id, s.server_name, {$kind->citySql()} AS city, {$kind->locationSql()} AS location_description, s.created_at, s.expires_at, s.reported_by_user_id,
                     CASE WHEN s.status = 'ACTIVE' AND s.expires_at <= :now THEN 'EXPIRED' ELSE s.status END AS status,
                     m.id AS monster_id, m.name AS monster_name, m.image_url,
                     u.discord_username,
-                    (SELECT COUNT(DISTINCT p.player) FROM (
-                        SELECT json_array_elements_text(wp.on_my_way) AS player FROM warden_spawn_presence wp WHERE wp.spawn_id = s.id
-                        UNION SELECT json_array_elements_text(wp.on_site) FROM warden_spawn_presence wp WHERE wp.spawn_id = s.id
-                    ) p) AS responded
-             FROM warden_spawns s
-             JOIN monsters m ON m.id = s.monster_id
+                    $responded AS responded
+             FROM {$kind->reportsTable()} s
+             {$kind->creatureJoin()}
              LEFT JOIN users u ON u.id = s.reported_by_user_id
              WHERE ".implode(' AND ', $where).'
              ORDER BY s.id DESC
@@ -78,10 +82,11 @@ final readonly class SpawnHistory
 
         $more = \count($rows) > $limit;
         $rows = \array_slice($rows, 0, $limit);
-        $names = $this->characterNames($rows);
+        $names = $this->characterNames(array_column($rows, 'reported_by_user_id'));
+        $present = AlertKind::Boss === $kind ? $this->bossPresence($rows) : [];
 
         return [
-            'warden_spawns' => array_map(static fn (array $r): array => [
+            $kind->reportsTable() => array_map(static fn (array $r): array => [
                 'id' => (string) $r['id'],
                 'monster' => ['id' => (int) $r['monster_id'], 'name' => (string) $r['monster_name'], 'image_url' => $r['image_url']],
                 'server_name' => (string) $r['server_name'],
@@ -95,7 +100,7 @@ final readonly class SpawnHistory
                 'responded' => (int) $r['responded'],
                 'created_at' => self::iso($r['created_at']),
                 'expires_at' => self::iso($r['expires_at']),
-            ], $rows),
+            ] + ($present[(string) $r['id']] ?? []), $rows),
             'next_before' => $more ? (string) end($rows)['id'] : null,
         ];
     }
@@ -105,10 +110,10 @@ final readonly class SpawnHistory
      *
      * @return list<array{id: int, name: string}>
      */
-    public function reporters(): array
+    public function reporters(AlertKind $kind = AlertKind::Warden): array
     {
         $ids = $this->db->fetchFirstColumn(
-            'SELECT DISTINCT s.reported_by_user_id FROM warden_spawns s JOIN users u ON u.id = s.reported_by_user_id',
+            "SELECT DISTINCT s.reported_by_user_id FROM {$kind->reportsTable()} s JOIN users u ON u.id = s.reported_by_user_id",
         );
         $list = [];
         foreach ($this->names->of($ids) as $id => $name) {
@@ -196,15 +201,66 @@ final readonly class SpawnHistory
     }
 
     /**
-     * The reporters' characters on each report's world (at most 3), keyed "userId|world".
+     * Who clicked [On site] and [OMW] on the reports' alerts, per report id; a player on
+     * several alerts is named once, on site if any of them says so. Named like the reporter:
+     * by account, else by the Discord name the bot saw.
      *
      * @param list<array<string, mixed>> $rows
      *
+     * @return array<string, array{on_site: list<array{characters: list<string>, discord_name: ?string}>, on_my_way: list<array{characters: list<string>, discord_name: ?string}>}>
+     */
+    private function bossPresence(array $rows): array
+    {
+        $lists = [];
+        foreach ($rows as $r) {
+            $lists[(string) $r['id']] = ['world' => strtolower((string) $r['server_name']), 'on_site' => [], 'on_my_way' => []];
+        }
+        if ([] === $lists) {
+            return [];
+        }
+        $discordNames = [];
+        foreach ($this->db->fetchAllAssociative(
+            'SELECT spawn_id, on_my_way, on_site, names FROM boss_spawn_presence WHERE spawn_id IN (:ids) ORDER BY spawn_id, message_id',
+            ['ids' => array_keys($lists)],
+            ['ids' => ArrayParameterType::STRING],
+        ) as $p) {
+            foreach (['on_site', 'on_my_way'] as $list) {
+                array_push($lists[(string) $p['spawn_id']][$list], ...json_decode((string) $p[$list], true));
+            }
+            $discordNames += json_decode((string) $p['names'], true);
+        }
+        $ids = array_merge(...array_map(static fn (array $l): array => [...$l['on_site'], ...$l['on_my_way']], array_values($lists)));
+        $accounts = [] === $ids ? [] : array_column($this->db->fetchAllAssociative(
+            'SELECT id, discord_user_id, discord_username FROM users WHERE discord_user_id IN (:ids)',
+            ['ids' => array_values(array_unique($ids))],
+            ['ids' => ArrayParameterType::STRING],
+        ), null, 'discord_user_id');
+        $characters = $this->characterNames(array_column($accounts, 'id'));
+
+        return array_map(static function (array $l) use ($discordNames, $accounts, $characters): array {
+            $name = static fn (string $id): array => [
+                'characters' => $characters[($accounts[$id]['id'] ?? '').'|'.$l['world']] ?? [],
+                'discord_name' => $accounts[$id]['discord_username'] ?? $discordNames[$id] ?? null,
+            ];
+            $onSite = array_values(array_unique($l['on_site']));
+
+            return [
+                'on_site' => array_map($name, $onSite),
+                'on_my_way' => array_map($name, array_values(array_diff(array_unique($l['on_my_way']), $onSite))),
+            ];
+        }, $lists);
+    }
+
+    /**
+     * The players' characters per world (at most 3), keyed "userId|world".
+     *
+     * @param list<int|string|null> $userIds
+     *
      * @return array<string, list<string>>
      */
-    private function characterNames(array $rows): array
+    private function characterNames(array $userIds): array
     {
-        $users = array_values(array_unique(array_filter(array_map(static fn (array $r) => $r['reported_by_user_id'], $rows))));
+        $users = array_values(array_unique(array_filter($userIds)));
         if ([] === $users) {
             return [];
         }

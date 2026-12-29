@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import { endpoints } from '../api/endpoints';
 import type { Monster, WardenSpawn } from '../api/types';
@@ -8,6 +8,7 @@ import MonsterCombobox from '../components/MonsterCombobox';
 import MonsterImage from '../components/MonsterImage';
 import SegmentBar from '../components/SegmentBar';
 import { useToast } from '../components/Toast';
+import { homeWorld } from '../lib/homeWorld';
 import { formatClock, formatRemaining } from '../lib/time';
 import { useAsync } from '../lib/useAsync';
 
@@ -27,11 +28,7 @@ export default function ReportPage() {
 
   // No world picker: reports go to the world where the player has the most characters
   // (ties: alphabetical). Other worlds are reported with /warden in that world's Discord channel.
-  const server = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const c of characters.data ?? []) counts.set(c.server_name, (counts.get(c.server_name) ?? 0) + 1);
-    return [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0]?.[0] ?? '';
-  }, [characters.data]);
+  const server = homeWorld(characters.data ?? []);
 
   const [monster, setMonster] = useState<Monster | null>(null);
   const [city, setCity] = useState('');
@@ -282,13 +279,13 @@ export default function ReportPage() {
 }
 
 /** The reporter's characters on that world (they call the attack in game), else their Discord name. */
-function reporterName(spawn: WardenSpawn): string {
+export function reporterName(spawn: Pick<WardenSpawn, 'reported_by'>): string {
   const by = spawn.reported_by;
   if (by?.characters.length) return by.discord_name ? `${by.characters.join(', ')} (${by.discord_name})` : by.characters.join(', ');
   return by?.discord_name ?? 'a player';
 }
 
-function Field({ label, error, hint, children }: { label: string; error: string | null; hint?: string; children: React.ReactNode }) {
+export function Field({ label, error, hint, children }: { label: string; error: string | null; hint?: string; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
       <div className="flex items-baseline justify-between gap-4">

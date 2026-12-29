@@ -22,7 +22,7 @@ security:
 
     # Note: Only the *first* matching rule is applied
     access_control:
-        - { path: ^/api/v1/(health|worlds|cities|monsters|auth/), roles: PUBLIC_ACCESS }
+        - { path: ^/api/v1/(health|worlds|cities|monsters|bosses|auth/), roles: PUBLIC_ACCESS }
         - { path: ^/api/v1/internal/, roles: ROLE_BOT }
         - { path: ^/api, roles: ROLE_USER }
 

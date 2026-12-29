@@ -2,6 +2,7 @@
 
 namespace App\Scheduler;
 
+use App\Message\ExpireBossSpawns;
 use App\Message\ExpireWardenSpawns;
 use App\Message\PurgeLoginFailures;
 use App\Message\ResolveDuels;
@@ -28,6 +29,7 @@ final class WardenTtlSchedule implements ScheduleProviderInterface
             ->processOnlyLastMissedRun(true)
             ->add(RecurringMessage::every('60 seconds', new ExpireWardenSpawns()))
             ->add(RecurringMessage::every('15 seconds', new ResolveDuels()))
-            ->add(RecurringMessage::every('1 hour', new PurgeLoginFailures()));
+            ->add(RecurringMessage::every('1 hour', new PurgeLoginFailures()))
+            ->add(RecurringMessage::every('60 seconds', new ExpireBossSpawns()));
     }
 }

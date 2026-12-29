@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { endpoints } from '../api/endpoints';
-import type { AdminActionEntry, Player, PlayerReports } from '../api/types';
+import type { AlertKind, AdminActionEntry, Player, PlayerReports } from '../api/types';
 import AlertChannelsSection from '../components/AlertChannelsSection';
 import BotMaintenanceSection from '../components/BotMaintenanceSection';
 import DeadClicksSection from '../components/DeadClicksSection';
@@ -136,6 +136,12 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
       {isAdmin && (
         <CollapsibleSection id="alert-channels" title="Discord alert channels">
           <AlertChannelsSection onChange={history.reload} />
+        </CollapsibleSection>
+      )}
+
+      {isAdmin && (
+        <CollapsibleSection id="nemesis-channels" title="Discord Nemesis channels">
+          <AlertChannelsSection kind="boss" onChange={history.reload} />
         </CollapsibleSection>
       )}
 
@@ -313,6 +319,7 @@ function PlayerRow({ player, isAdmin, onChange, onDeleted }: RowProps) {
         <div className="text-sm tabular-nums">
           <p>{plural(player.reports, 'report')}</p>
           {player.unconfirmed_reports > 0 && <p className={player.reports_flagged ? 'text-hp' : 'text-muted'}>{player.unconfirmed_reports} unconfirmed</p>}
+          {player.boss_reports > 0 && <p>{plural(player.boss_reports, 'Nemesis report')}</p>}
           {player.last_report_at && <p className="text-muted">last {formatDate(player.last_report_at)}</p>}
           <p>{player.bestiary_marks} in bestiary</p>
           <div className="-ml-2 flex flex-wrap">
@@ -347,19 +354,26 @@ const STATUS_CLASSES: Record<PlayerReports['recent'][number]['status'], string> 
 
 /**
  * How often and what this player has reported: totals, outcomes, worlds, monsters and the newest
- * reports, all time or in the dates picked (both days included).
+ * reports, all time or in the dates picked (both days included). Wardens and Nemesis bosses
+ * are counted apart; the switch at the top picks which.
  */
 function ReportsPanel({ id, player, onChange }: { id: string; player: Player; onChange: (player: Player) => void }) {
+  const [kind, setKind] = useState<AlertKind>('warden');
+  const isBoss = kind === 'boss';
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const range = dayWindow(from, to);
   const windowed = from !== '' || to !== '';
   const today = dayString(new Date());
-  const reports = useAsync(() => (range ? endpoints.admin.reports(player.id, range) : Promise.resolve(null)), [player.id, from, to]);
+  const reports = useAsync(async () => {
+    if (!range) return null;
+    return { kind, stats: await (isBoss ? endpoints.admin.bossReports : endpoints.admin.reports)(player.id, range) };
+  }, [player.id, kind, from, to]);
   const toast = useToast();
   const [deleting, setDeleting] = useState<string | null>(null);
   const name = nameOf(player);
-  const data = reports.data;
+  // Right after switching the old kind's numbers are still there: not shown, their delete buttons would miss.
+  const data = reports.data?.kind === kind ? reports.data.stats : null;
 
   async function deleteReport(report: PlayerReports['recent'][number]) {
     const what = `${report.monster} on ${report.server_name} (${timeFormat.format(new Date(report.created_at))})`;
@@ -367,7 +381,7 @@ function ReportsPanel({ id, player, onChange }: { id: string; player: Player; on
     if (reason === null) return;
     setDeleting(report.id);
     try {
-      const { user } = await endpoints.admin.deleteReport(report.id, reason || undefined);
+      const { user } = await (isBoss ? endpoints.admin.deleteBossReport : endpoints.admin.deleteReport)(report.id, reason || undefined);
       toast(`Deleted the report of ${what}.`, 'success');
       if (user) onChange(user);
       reports.reload();
@@ -380,6 +394,18 @@ function ReportsPanel({ id, player, onChange }: { id: string; player: Player; on
 
   return (
     <section id={id} aria-label={`Reports of ${name}`} className="space-y-6 border-t-2 border-dashed border-rule bg-paper px-5 py-5">
+      <div role="radiogroup" aria-label="Kind of reports" className="cells w-fit">
+        {(
+          [
+            ['warden', 'Wardens', player.reports],
+            ['boss', 'Nemesis', player.boss_reports],
+          ] as const
+        ).map(([value, label, count]) => (
+          <button key={value} type="button" role="radio" aria-checked={kind === value} className={`cell px-4 ${kind === value ? 'cell-on' : ''}`} onClick={() => setKind(value)}>
+            {label} ({count})
+          </button>
+        ))}
+      </div>
       <form className="flex flex-wrap items-end gap-3" aria-label={`Dates of ${name}'s reports`} onSubmit={(e) => e.preventDefault()}>
         <label className="text-sm">
           <span className="mb-1 block text-muted">From</span>
@@ -407,7 +433,7 @@ function ReportsPanel({ id, player, onChange }: { id: string; player: Player; on
       {reports.loading && !data && <p className="text-sm text-muted">Loading reports…</p>}
       {data && data.total === 0 && (
         <p className="text-sm text-muted">
-          {name} has not reported any Warden {windowed ? 'in these dates' : 'yet'}.
+          {name} has not reported any {isBoss ? 'Nemesis boss' : 'Warden'} {windowed ? 'in these dates' : 'yet'}.
         </p>
       )}
       {data && data.total > 0 && (
@@ -426,7 +452,8 @@ function ReportsPanel({ id, player, onChange }: { id: string; player: Player; on
               ['Killed', data.by_status.killed],
               ['Expired', data.by_status.expired],
               [windowed ? 'Still active' : 'Active now', data.by_status.active],
-              ['Unconfirmed', data.unconfirmed],
+              // Only Warden reports are ever confirmed.
+              ...(isBoss ? [] : [['Unconfirmed', data.unconfirmed] as const]),
             ].map(([label, value]) => (
               <div key={label}>
                 <dt className="label">{label}</dt>

@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Enum\AlertKind;
 use App\Repository\AlertChannelRepository;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -33,6 +34,8 @@ final readonly class DiscordGuildDirectory
         #[Autowire('%env(default::CHANNEL_PREFIX)%')]
         private ?string $channelPrefix,
         private AlertChannelRepository $assignments,
+        #[Autowire('%env(default::NEMESIS_CHANNEL_PREFIX)%')]
+        private ?string $bossChannelPrefix = null,
     ) {
     }
 
@@ -44,7 +47,7 @@ final readonly class DiscordGuildDirectory
     /**
      * @return list<array{id: string, name: string}> sorted by name
      */
-    public function guildsFor(string $discordUserId, string $world): array
+    public function guildsFor(string $discordUserId, string $world, AlertKind $kind = AlertKind::Warden): array
     {
         if (!$this->isEnabled()) {
             return [];
@@ -53,7 +56,7 @@ final readonly class DiscordGuildDirectory
         try {
             $guilds = array_values(array_filter(
                 $this->botGuilds(),
-                fn (array $guild): bool => null !== $this->alertChannelOf($guild['id'], $world)
+                fn (array $guild): bool => null !== $this->alertChannelOf($guild['id'], $world, $kind)
                     && $this->isMember($guild['id'], $discordUserId),
             ));
         } catch (ExceptionInterface $e) {
@@ -126,10 +129,10 @@ final readonly class DiscordGuildDirectory
      *
      * @return array{id: string, name: string, category: ?string}|null
      */
-    public function alertChannelOf(string $guildId, string $world): ?array
+    public function alertChannelOf(string $guildId, string $world, AlertKind $kind = AlertKind::Warden): ?array
     {
         $channels = $this->textChannels($guildId);
-        $assigned = $this->assignments->findOneByGuildAndWorld($guildId, $world);
+        $assigned = $this->assignments->findOneByGuildAndWorld($guildId, $world, $kind);
         if (null !== $assigned) {
             foreach ($channels as $channel) {
                 if ($channel['id'] === $assigned->getChannelId()) {
@@ -139,7 +142,7 @@ final readonly class DiscordGuildDirectory
 
             return null;
         }
-        $name = strtolower($this->prefix().$world);
+        $name = strtolower($this->prefix($kind).$world);
         foreach ($channels as $channel) {
             if (strtolower($channel['name']) === $name) {
                 return $channel;
@@ -149,9 +152,12 @@ final readonly class DiscordGuildDirectory
         return null;
     }
 
-    public function prefix(): string
+    public function prefix(AlertKind $kind = AlertKind::Warden): string
     {
-        return $this->channelPrefix ?? 'wardens-';
+        return match ($kind) {
+            AlertKind::Warden => $this->channelPrefix ?? 'wardens-',
+            AlertKind::Boss => $this->bossChannelPrefix ?? 'nemesis-',
+        };
     }
 
     /** @return list<array{id: string, name: string}> */

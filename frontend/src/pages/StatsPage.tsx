@@ -67,12 +67,11 @@ const formatDay = (date: string) => dayFormat.format(new Date(`${date}T00:00:00Z
 const formatRange = ({ from, to }: Range) => (from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}`);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export default function StatsPage() {
+/** The chosen period, remembered and shared by both sides of the Stats tab, with its picker. */
+export function useStatsPeriod() {
   const [period, setPeriodState] = useState<Choice>(readPeriod);
   const [range, setRange] = useState<Range>(readRange);
   const [draft, setDraft] = useState<Range>(range);
-  const stats = useAsync(() => endpoints.stats(period, range), [period, range.from, range.to]);
-  const data = stats.data;
   const draftProblem = rangeProblem(draft);
   const periodLabel = period === 'custom' ? formatRange(range) : PERIODS.find((p) => p.value === period)!.label.toLowerCase();
 
@@ -90,59 +89,69 @@ export default function StatsPage() {
     }
   }
 
+  const picker = (
+    <div className="flex flex-col items-end gap-3">
+      <div role="radiogroup" aria-label="Period" className="cells">
+        {PERIODS.map((p) => (
+          <button
+            key={p.value}
+            type="button"
+            role="radio"
+            aria-checked={period === p.value}
+            onClick={() => setPeriod(p.value)}
+            className={`cell px-4 ${period === p.value ? 'cell-on' : ''}`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      {period === 'custom' && (
+        <div className="flex flex-wrap items-end justify-end gap-2">
+          <label className="flex flex-col gap-1">
+            <span className="label">From</span>
+            <input
+              type="date"
+              className="input w-auto"
+              value={draft.from}
+              max={draft.to || todayIso()}
+              onChange={(e) => editDraft({ from: e.target.value })}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="label">To</span>
+            <input
+              type="date"
+              className="input w-auto"
+              value={draft.to}
+              min={draft.from || undefined}
+              max={todayIso()}
+              onChange={(e) => editDraft({ to: e.target.value })}
+            />
+          </label>
+          {draftProblem && (
+            <p role="alert" className="w-full text-right text-sm text-hp">
+              {draftProblem}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  return { period, range, periodLabel, picker };
+}
+
+export default function StatsPage() {
+  const { period, range, periodLabel, picker } = useStatsPeriod();
+  const stats = useAsync(() => endpoints.stats(period, range), [period, range.from, range.to]);
+  const data = stats.data;
+
   return (
     <>
       <PageHead
         title="Stats"
         lead="Who reports the most Wardens, and what turns up where."
-        aside={
-          <div className="flex flex-col items-end gap-3">
-            <div role="radiogroup" aria-label="Period" className="cells">
-              {PERIODS.map((p) => (
-                <button
-                  key={p.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={period === p.value}
-                  onClick={() => setPeriod(p.value)}
-                  className={`cell px-4 ${period === p.value ? 'cell-on' : ''}`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            {period === 'custom' && (
-              <div className="flex flex-wrap items-end justify-end gap-2">
-                <label className="flex flex-col gap-1">
-                  <span className="label">From</span>
-                  <input
-                    type="date"
-                    className="input w-auto"
-                    value={draft.from}
-                    max={draft.to || todayIso()}
-                    onChange={(e) => editDraft({ from: e.target.value })}
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="label">To</span>
-                  <input
-                    type="date"
-                    className="input w-auto"
-                    value={draft.to}
-                    min={draft.from || undefined}
-                    max={todayIso()}
-                    onChange={(e) => editDraft({ to: e.target.value })}
-                  />
-                </label>
-                {draftProblem && (
-                  <p role="alert" className="w-full text-right text-sm text-hp">
-                    {draftProblem}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        }
+        aside={picker}
       />
 
       {stats.error && !data && <p className="panel p-4 text-hp">{stats.error.message}</p>}
@@ -211,7 +220,7 @@ function StatsPanel({ id, title, icon, children }: { id: string; title: string; 
   );
 }
 
-function StatTile({ label, value, note }: { label: string; value: number | string; note?: string }) {
+export function StatTile({ label, value, note }: { label: string; value: number | string; note?: string }) {
   return (
     <div className="border-outline p-4 sm:p-5 nth-[n+2]:border-l-3 max-lg:nth-3:border-l-0 max-lg:nth-[n+3]:border-t-3">
       <dt className="text-sm text-muted">{label}</dt>
@@ -222,7 +231,7 @@ function StatTile({ label, value, note }: { label: string; value: number | strin
 }
 
 /** One series (reports per day): single hue, no legend; hover shows the exact value. */
-function DailyChart({ days }: { days: Stats['reports_per_day'] }) {
+export function DailyChart({ days }: { days: Stats['reports_per_day'] }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const max = Math.max(1, ...days.map((d) => d.count));
   const total = days.reduce((sum, d) => sum + d.count, 0);
@@ -292,7 +301,7 @@ interface LeaderRow {
   is_you: boolean;
 }
 
-function Leaderboard({
+export function Leaderboard({
   id,
   title,
   rows,
@@ -424,7 +433,7 @@ function YourStats({ you, periodLabel }: { you: Stats['you']; periodLabel: strin
 }
 
 /** Ranked rows with the value as text; the bar under each is a visual aid only. */
-function TopList({ id, title, rows }: { id: string; title: string; rows: CountRow[] }) {
+export function TopList({ id, title, rows }: { id: string; title: string; rows: CountRow[] }) {
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
     <StatsPanel id={id} title={title}>

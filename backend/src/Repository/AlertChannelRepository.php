@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\AlertChannel;
+use App\Enum\AlertKind;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -17,14 +18,14 @@ class AlertChannelRepository extends ServiceEntityRepository
     }
 
     /** @return list<AlertChannel> by server, then world */
-    public function all(): array
+    public function all(AlertKind $kind = AlertKind::Warden): array
     {
-        return $this->findBy([], ['guildId' => 'ASC', 'serverName' => 'ASC']);
+        return $this->findBy(['kind' => $kind], ['guildId' => 'ASC', 'serverName' => 'ASC']);
     }
 
-    public function findOneByGuildAndWorld(string $guildId, string $serverName): ?AlertChannel
+    public function findOneByGuildAndWorld(string $guildId, string $serverName, AlertKind $kind = AlertKind::Warden): ?AlertChannel
     {
-        return $this->find(['guildId' => $guildId, 'serverName' => $serverName]);
+        return $this->find(['guildId' => $guildId, 'serverName' => $serverName, 'kind' => $kind]);
     }
 
     public function findOneByChannel(string $channelId): ?AlertChannel

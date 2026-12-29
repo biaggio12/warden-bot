@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Entity\Character;
+use App\Entity\User;
 use App\Entity\WardenSpawn;
 use App\Repository\CharacterRepository;
 
@@ -24,13 +25,20 @@ final readonly class ReporterInfo
      */
     public function of(WardenSpawn $spawn): array
     {
-        $reporter = $spawn->getReportedBy();
+        return $this->ofPlayer($spawn->getReportedBy(), $spawn->getServerName());
+    }
+
+    /**
+     * @return array{characters: list<string>, discord_name: ?string}
+     */
+    public function ofPlayer(?User $reporter, string $serverName): array
+    {
         if (null === $reporter) {
             return ['characters' => [], 'discord_name' => null];
         }
         $names = array_map(
             static fn (Character $c): string => $c->getName(),
-            $this->characters->findByUser($reporter, $spawn->getServerName()),
+            $this->characters->findByUser($reporter, $serverName),
         );
 
         return [
