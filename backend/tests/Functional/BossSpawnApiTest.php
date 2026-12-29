@@ -227,6 +227,18 @@ final class BossSpawnApiTest extends ApiTestCase
         self::assertSame([['label' => 'Monza', 'count' => 3]], $month['top_worlds']);
         self::assertSame(0, $this->requestJson('GET', '/api/v1/stats', null, $token)['totals']['reports'], 'Warden stats stay without them');
 
+        // A custom range takes whole UTC days, both ends included.
+        $day = new \DateTimeImmutable('-2 days', new \DateTimeZone('UTC'))->format('Y-m-d');
+        $custom = $this->requestJson('GET', "/api/v1/boss-spawns/stats?period=custom&from=$day&to=$day", null, $token);
+        self::assertResponseIsSuccessful();
+        self::assertSame([$day, $day], [$custom['from'], $custom['to']]);
+        self::assertSame(1, $custom['totals']['reports']);
+        self::assertSame([['date' => $day, 'count' => 1]], $custom['reports_per_day']);
+        self::assertSame([['label' => 'Tyrn', 'count' => 1]], $custom['top_bosses']);
+        self::assertSame(1, $custom['you']['reporters']);
+        $this->requestJson('GET', '/api/v1/boss-spawns/stats?period=custom', null, $token);
+        self::assertResponseStatusCodeSame(400);
+
         $this->requestJson('GET', '/api/v1/boss-spawns/stats?period=1y', null, $token);
         self::assertResponseStatusCodeSame(400);
     }

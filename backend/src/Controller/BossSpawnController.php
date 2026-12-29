@@ -17,6 +17,7 @@ use App\Service\BossStats;
 use App\Service\DiscordGuildDirectory;
 use App\Service\ReporterInfo;
 use App\Service\SpawnHistory;
+use App\Service\StatsWindow;
 use App\Service\WorldRegistry;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -84,14 +85,22 @@ final class BossSpawnController extends AbstractController
         return $this->json(['reporters' => $history->reporters(AlertKind::Boss)]);
     }
 
+    /** The same periods as /stats, a custom range included. */
     #[Route('/stats', name: 'api_boss_spawns_stats', methods: ['GET'])]
-    public function stats(#[CurrentUser] User $user, BossStats $stats, #[MapQueryParameter] string $period = '30d'): JsonResponse
-    {
-        if (!\array_key_exists($period, BossStats::PERIODS)) {
-            return Problem::response(400, 'period must be one of: '.implode(', ', array_keys(BossStats::PERIODS)).'.');
+    public function stats(
+        #[CurrentUser] User $user,
+        BossStats $stats,
+        #[MapQueryParameter] string $period = '30d',
+        #[MapQueryParameter] ?string $from = null,
+        #[MapQueryParameter] ?string $to = null,
+    ): JsonResponse {
+        try {
+            $window = StatsWindow::resolve($period, $from, $to, $this->clock->now());
+        } catch (\InvalidArgumentException $e) {
+            return Problem::response(400, $e->getMessage());
         }
 
-        return $this->json($stats->build($period, $user));
+        return $this->json($stats->build($window, $user));
     }
 
     #[Route('', name: 'api_boss_spawns_create', methods: ['POST'])]

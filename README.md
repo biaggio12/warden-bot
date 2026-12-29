@@ -24,7 +24,10 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   i publikuje `WardenSpawnedEvent` przez Symfony Messenger (transport AMQP, serializer JSON).
 - **Bot** odbiera zdarzenie i publikuje alert na kanale `#wardens-<świat>` (np. `#wardens-monza`)
   w każdej gildii, w której jest. Treść alertu to nazwa Wardena i wzmianki (`@`) graczy, którym go
-  brakuje (połączony Discord, postać na tym świecie bez tego potwora, bez zgłaszającego). Role z
+  brakuje (połączony Discord, postać na tym świecie bez tego potwora, bez zgłaszającego), ale tylko tych,
+  którzy są na danym serwerze. Wzmianki, które nie mieszczą się w jednej wiadomości, idą w kolejnych nowych
+  wiadomościach, odpowiedziach na alert (edycja nikogo nie pinguje). Znikają dopiero z końcem zgłoszenia, bo
+  skasowanie wiadomości zabiera też powiadomienie. Role z
   `DISCORD_PING_ROLE_IDS` (ID po przecinku) są pingowane przy każdym alercie, ale tylko na serwerze,
   który ma daną rolę. Rola musi być „mentionable” albo bot musi mieć *Mention @everyone, @here and All Roles*. Po
   `DISCORD_PING_CLEANUP_SECONDS` (domyślnie 1 s) bot edytuje treść tak, że zostaje sama nazwa
@@ -222,7 +225,7 @@ z listą `violations[]` (`property_path`, `title`).
 | GET | `/warden-spawns?server_name=` | gracz | aktywne zgłoszenia |
 | GET | `/stats?period=7d\|30d\|all` | gracz | statystyki zgłoszeń, ranking zgłaszających i dane zalogowanego gracza |
 | POST | `/warden-spawns` | gracz | zgłoszenie, `ttl_minutes` 1–10 (domyślnie 8; Warden znika sam po 10 minutach) |
-| GET | `/boss-spawns/history`, `/boss-spawns/reporters`, `/boss-spawns/stats?period=…` | gracz | historia, zgłaszający i statystyki bossów |
+| GET | `/boss-spawns/history`, `/boss-spawns/reporters`, `/boss-spawns/stats?period=…` | gracz | historia, zgłaszający i statystyki bossów (okresy jak w `/stats`, także `period=custom&from=&to=`) |
 | GET | `/bosses` | – | słownik bossów Nemesis |
 | GET / POST | `/boss-spawns` | gracz | aktywne zgłoszenia bossów (`?server_name=`) / zgłoszenie |
 | POST | `/boss-spawns/{id}/kill` | gracz | boss nie żyje: zamyka zgłoszenie dla wszystkich |

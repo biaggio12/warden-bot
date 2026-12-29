@@ -9,9 +9,6 @@ use Psr\Clock\ClockInterface;
 /** Aggregates for the Nemesis side of the Stats tab. Boss reports earn no points, so there are none here. */
 final readonly class BossStats
 {
-    public const PERIODS = ['7d' => 7, '30d' => 30, 'all' => null];
-    /** Days shown in the daily chart for the "all" period. */
-    private const ALL_TIME_CHART_DAYS = 90;
     private const TOP = 10;
 
     public function __construct(
@@ -21,22 +18,24 @@ final readonly class BossStats
     }
 
     /** @return array<string, mixed> */
-    public function build(string $period, User $viewer): array
+    public function build(StatsWindow $window, User $viewer): array
     {
-        $now = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'));
-        $days = self::PERIODS[$period];
-        $since = null === $days ? '1970-01-01 00:00:00' : $now->setTime(0, 0)->modify(\sprintf('-%d days', $days - 1))->format('Y-m-d H:i:s');
-        $chartDays = $days ?? self::ALL_TIME_CHART_DAYS;
+        $utc = new \DateTimeZone('UTC');
+        $now = $this->clock->now()->setTimezone($utc);
+        $range = ['since' => $window->since->setTimezone($utc)->format('Y-m-d H:i:s'), 'until' => $window->until->setTimezone($utc)->format('Y-m-d H:i:s')];
 
         $totals = $this->db->fetchAssociative(
-            "SELECT COUNT(*) AS reports, COUNT(*) FILTER (WHERE status = 'KILLED') AS killed FROM boss_spawns WHERE created_at >= :since",
-            ['since' => $since],
+            "SELECT COUNT(*) AS reports, COUNT(*) FILTER (WHERE status = 'KILLED') AS killed FROM boss_spawns WHERE created_at >= :since AND created_at < :until",
+            $range,
         );
-        $leaderboard = $this->leaderboard($since, (int) $viewer->getId());
+        $leaderboard = $this->leaderboard($range, (int) $viewer->getId());
         $mine = array_values(array_filter($leaderboard, static fn (array $row): bool => $row['is_you']))[0] ?? null;
 
         return [
-            'period' => $period,
+            'period' => $window->period,
+            // The window of a custom period; null otherwise.
+            'from' => $window->isCustom() ? $window->chartFrom->format('Y-m-d') : null,
+            'to' => $window->isCustom() ? $window->chartTo->format('Y-m-d') : null,
             'totals' => [
                 'reports' => (int) $totals['reports'],
                 'killed' => (int) $totals['killed'],
@@ -51,10 +50,10 @@ final readonly class BossStats
                  FROM generate_series(CAST(:from AS date), CAST(:to AS date), interval '1 day') AS d(day)
                  LEFT JOIN boss_spawns s ON s.created_at >= d.day AND s.created_at < d.day + interval '1 day'
                  GROUP BY d.day ORDER BY d.day",
-                ['from' => $now->modify(\sprintf('-%d days', $chartDays - 1))->format('Y-m-d'), 'to' => $now->format('Y-m-d')],
+                ['from' => $window->chartFrom->format('Y-m-d'), 'to' => $window->chartTo->format('Y-m-d')],
             )),
-            'top_bosses' => $this->top('b.name', $since),
-            'top_worlds' => $this->top('s.server_name', $since),
+            'top_bosses' => $this->top('b.name', $range),
+            'top_worlds' => $this->top('s.server_name', $range),
             'leaderboard' => \array_slice($leaderboard, 0, self::TOP),
             'you' => [
                 'reports' => $mine['reports'] ?? 0,
@@ -64,22 +63,28 @@ final readonly class BossStats
         ];
     }
 
-    /** @return list<array{label: string, count: int}> */
-    private function top(string $label, string $since): array
+    /**
+     * @param array{since: string, until: string} $range
+     *
+     * @return list<array{label: string, count: int}>
+     */
+    private function top(string $label, array $range): array
     {
         return array_map(static fn (array $r): array => ['label' => (string) $r['label'], 'count' => (int) $r['count']], $this->db->fetchAllAssociative(
             "SELECT $label AS label, COUNT(*) AS count FROM boss_spawns s JOIN bosses b ON b.id = s.boss_id
-             WHERE s.created_at >= :since GROUP BY $label ORDER BY count DESC, label LIMIT ".self::TOP,
-            ['since' => $since],
+             WHERE s.created_at >= :since AND s.created_at < :until GROUP BY $label ORDER BY count DESC, label LIMIT ".self::TOP,
+            $range,
         ));
     }
 
     /**
      * Every reporter in the period, ranked (ties share a rank).
      *
+     * @param array{since: string, until: string} $range
+     *
      * @return list<array{rank: int, player: string, reports: int, is_you: bool}>
      */
-    private function leaderboard(string $since, int $viewerId): array
+    private function leaderboard(array $range, int $viewerId): array
     {
         return array_map(static fn (array $r): array => [
             'rank' => (int) $r['rank'],
@@ -89,8 +94,8 @@ final readonly class BossStats
         ], $this->db->fetchAllAssociative(
             'SELECT u.id, u.email, u.discord_username, COUNT(*) AS reports, RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
              FROM boss_spawns s JOIN users u ON u.id = s.reported_by_user_id
-             WHERE s.created_at >= :since GROUP BY u.id ORDER BY reports DESC, u.id',
-            ['since' => $since],
+             WHERE s.created_at >= :since AND s.created_at < :until GROUP BY u.id ORDER BY reports DESC, u.id',
+            $range,
         ));
     }
 }
