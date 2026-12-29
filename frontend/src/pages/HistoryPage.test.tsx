@@ -5,7 +5,7 @@ import { endpoints } from '../api/endpoints';
 import type { HistoryEntry } from '../api/types';
 import HistoryPage from './HistoryPage';
 
-vi.mock('../api/endpoints', () => ({ endpoints: { history: vi.fn(), worlds: vi.fn(), monsters: vi.fn(), reporters: vi.fn(), bossHistory: vi.fn(), bosses: vi.fn(), bossReporters: vi.fn() } }));
+vi.mock('../api/endpoints', () => ({ endpoints: { history: vi.fn(), worlds: vi.fn(), monsters: vi.fn(), reporters: vi.fn(), bossHistory: vi.fn(), bosses: vi.fn(), bossReporters: vi.fn(), remindAboutLoot: vi.fn() } }));
 const mocked = vi.mocked(endpoints);
 
 const entry = (id: string, overrides: Partial<HistoryEntry> = {}): HistoryEntry => ({
@@ -119,5 +119,62 @@ describe('HistoryPage', () => {
     expect(mocked.bossHistory).toHaveBeenLastCalledWith({ serverName: undefined, monsterId: 24, reporterId: undefined, before: undefined });
     expect(mocked.history).not.toHaveBeenCalled();
     expect(mocked.monsters).not.toHaveBeenCalled();
+  });
+
+  it('shows the reporter whose loot screenshots are missing', async () => {
+    mocked.bosses.mockResolvedValue([]);
+    mocked.bossReporters.mockResolvedValue([]);
+    const player = { status: 'WAITING' as const, dm_failed: false, reminded: false, message_url: null };
+    mocked.bossHistory.mockResolvedValue({
+      warden_spawns: [
+        entry('a', {
+          loot: {
+            is_yours: false,
+            open: true,
+            expires_at: '2026-11-05T09:00:00Z',
+            players: [
+              { ...player, discord_user_id: '1', name: 'Anna', dm_failed: true },
+              { ...player, discord_user_id: '2', name: 'Bob', status: 'SENT', message_url: 'https://discord.com/channels/1/2/3' },
+              { ...player, discord_user_id: '3', name: null },
+              { ...player, discord_user_id: '4', name: 'Carl', status: 'NO_LOOT' },
+            ],
+          },
+        }),
+        entry('b'),
+      ],
+      next_before: null,
+    });
+    render(<HistoryPage kind="boss" />);
+
+    expect(await screen.findByText(/Loot screenshots \(1\/3\)/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Missing screenshots', hidden: true })).toHaveTextContent('Anna (reminder DM not delivered)unknown player');
+    expect(screen.getByText('Bob').closest('a')).toHaveAttribute('href', 'https://discord.com/channels/1/2/3');
+    expect(screen.getByRole('list', { name: 'No screenshot needed', hidden: true })).toHaveTextContent('Carl (no loot)');
+    expect(screen.getByRole('button', { name: 'Remind (2)' })).toBeInTheDocument(); // an admin, on another player's report
+  });
+
+  it('lets the reporter remind those not reminded yet', async () => {
+    const user = userEvent.setup();
+    mocked.bosses.mockResolvedValue([]);
+    mocked.bossReporters.mockResolvedValue([]);
+    const player = { status: 'WAITING' as const, dm_failed: false, reminded: false, message_url: null };
+    const loot = { is_yours: true, open: true, expires_at: '2026-11-05T09:00:00Z' };
+    mocked.bossHistory.mockResolvedValue({
+      warden_spawns: [
+        entry('a', { loot: { ...loot, players: [{ ...player, discord_user_id: '1', name: 'Anna' }, { ...player, discord_user_id: '2', name: 'Bob', reminded: true }] } }),
+        entry('b', { loot: { ...loot, players: [{ ...player, discord_user_id: '2', name: 'Bob', reminded: true }] } }),
+        entry('c', { loot: { ...loot, open: false, players: [{ ...player, discord_user_id: '1', name: 'Anna' }] } }),
+      ],
+      next_before: null,
+    });
+    render(<HistoryPage kind="boss" />);
+    // Next to the status, without unfolding the list.
+    expect(await screen.findAllByRole('button', { name: /Remind/ })).toHaveLength(1);
+    mocked.remindAboutLoot.mockRejectedValueOnce(new Error('No connection')).mockResolvedValueOnce({ players: 1 });
+    await user.click(screen.getByRole('button', { name: 'Remind (1)' }));
+    expect(await screen.findByText('No connection')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remind (1)' }));
+    expect(await screen.findByText('The bot is messaging them on Discord.')).toBeInTheDocument();
+    expect(mocked.remindAboutLoot).toHaveBeenLastCalledWith('a');
   });
 });

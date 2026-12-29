@@ -14,6 +14,7 @@ import { DailySummary, summaryWindows } from './dailySummary.js';
 import { DuelAnnouncer } from './duels.js';
 import { startHealthServer } from './health.js';
 import { InteractionHandler, commands } from './interactions.js';
+import { LootDesk } from './loot.js';
 import { MaintenanceCommand, buildBackOnlineMessage, buildMaintenanceMessage, noticeFromEvent } from './maintenance.js';
 import { MonsterCatalog } from './monsterCatalog.js';
 import { Notifier } from './notifier.js';
@@ -36,7 +37,8 @@ async function main(): Promise<void> {
 
   let client: Client | null = null;
   if (config.discordToken) {
-    client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages] });
+    // Big screenshots take longer to upload than the default 15 s, after which they would be sent again.
+    client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages], rest: { timeout: 60_000 } });
   } else {
     console.warn('[discord] DISCORD_TOKEN is empty - running in dry-run mode (events are only logged)');
   }
@@ -77,11 +79,13 @@ async function main(): Promise<void> {
     presence: bossPresence,
   });
 
+  let loot: LootDesk | null = null;
   if (client) {
     const maintenance = new MaintenanceCommand(config.adminDiscordIds, (message) => notifier.broadcast(message, 'maintenance'));
     const bossCommand = new BossCommand(api, catalog, bossChannels, bossPresence);
     const bossMentions = new BossMentions(api, catalog, bossCommand.bosses, bossChannels, config.frontendUrl);
-    const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance, bossCommand);
+    loot = new LootDesk(client, api, new AlertChannels(() => api.getLootChannels(), config.lootChannelPrefix));
+    const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance, bossCommand, loot);
     if (config.adminDiscordIds.length === 0) {
       console.warn('[maintenance] ADMIN_DISCORD_IDS is empty: nobody can use /maintenance');
     }
@@ -119,6 +123,10 @@ async function main(): Promise<void> {
       await bossNotifier.onExpired(event.data);
     } else if (event.event === 'boss.deleted') {
       await bossNotifier.onDeleted(event.data);
+    } else if (event.event === 'boss.loot_reminder') {
+      await loot?.onReminder(event.data);
+    } else if (event.event === 'boss.role_changed') {
+      await loot?.onRoleChanged(event.data);
     } else if (event.event === 'warden.spawned') {
       await notifier.onSpawned(event.data);
     } else if (event.event === 'warden.killed') {
@@ -176,6 +184,10 @@ async function main(): Promise<void> {
             failure = error;
           }
         }
+        // The first window is the last day.
+        await loot?.reportLate(config.adminDiscordIds, windows[0]!.since, until, config.frontendUrl).catch((error) => {
+          failure ??= error;
+        });
         if (failure) throw failure;
       })
     : null;

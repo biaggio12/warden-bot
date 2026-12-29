@@ -10,6 +10,8 @@ enum AlertKind: string
 {
     case Warden = 'warden';
     case Boss = 'boss';
+    /** Only a channel: where the screenshots of the bosses' loot go. No reports are of this kind. */
+    case Loot = 'loot';
 
     public function reportsTable(): string
     {
@@ -25,7 +27,7 @@ enum AlertKind: string
     /** The place of report `s`: as reported, else (bosses only) where `m` is known to appear, like BossSpawn::getLocation. */
     public function locationSql(): string
     {
-        return self::Warden === $this ? 's.location_description' : "COALESCE(s.location_description,
+        return self::Boss !== $this ? 's.location_description' : "COALESCE(s.location_description,
             CASE WHEN json_array_length(m.spots) > 1 THEN 'One of: ' ELSE '' END
             || (SELECT string_agg(spot, ' / ') FROM json_array_elements_text(m.spots) AS spot), '')";
     }

@@ -10,7 +10,7 @@ use Doctrine\ORM\Mapping as ORM;
  * The Discord channel that gets the alerts of one world on one server, chosen by an admin
  * in the Players tab. Kept by id, so the channel can have any name. A server without an
  * entry for a world falls back to the channel named <prefix><world>.
- * Wardens and Nemesis bosses (`kind`) each have their own.
+ * Wardens, Nemesis bosses and the bosses' loot (`kind`) each have their own.
  */
 #[ORM\Entity(repositoryClass: AlertChannelRepository::class)]
 #[ORM\Table(name: 'alert_channels')]

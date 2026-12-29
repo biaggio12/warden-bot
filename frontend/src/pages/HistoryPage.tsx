@@ -5,7 +5,9 @@ import { ChevronIcon } from '../components/Icons';
 import MonsterCombobox from '../components/MonsterCombobox';
 import MonsterImage from '../components/MonsterImage';
 import { PageHead } from '../components/PageHead';
+import RemindLoot from '../components/RemindLoot';
 import { dayString, dayWindow } from '../lib/dates';
+import { playerName } from '../lib/playerName';
 import { useAsync } from '../lib/useAsync';
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -15,11 +17,6 @@ const STATUS: Record<HistoryEntry['status'], { label: string; className: string 
   KILLED: { label: 'Killed', className: 'border-ink-2 text-ink-2' },
   EXPIRED: { label: 'Expired', className: 'border-rule text-muted' },
 };
-
-function playerName(by: HistoryEntry['reported_by'], unknown = 'a deleted account'): string {
-  if (by.characters.length) return by.discord_name ? `${by.characters.join(', ')} (${by.discord_name})` : by.characters.join(', ');
-  return by.discord_name ?? unknown;
-}
 
 /** Who clicked the buttons under a boss's alerts: the counts, unfolding to the names. Nothing when nobody did. */
 function Players({ entry }: { entry: HistoryEntry }) {
@@ -45,6 +42,71 @@ function Players({ entry }: { entry: HistoryEntry }) {
             </ul>
           </div>
         ))}
+      </div>
+    </details>
+  );
+}
+
+/** The loot screenshots asked for (the reporter and admins see it): who still owes one, then who sent theirs. */
+function Loot({ loot }: { loot: NonNullable<HistoryEntry['loot']> }) {
+  const of = (status: (typeof loot.players)[number]['status']) => loot.players.filter((p) => p.status === status);
+  const [missing, sent] = [of('WAITING'), of('SENT')];
+  const others = [
+    ...of('NO_LOOT').map((p) => ({ p, why: 'no loot' })),
+    ...of('ABSENT').map((p) => ({ p, why: 'says they were not there' })),
+    ...of('EXCUSED').map((p) => ({ p, why: 'excused by an admin' })),
+  ];
+  const name = (p: (typeof loot.players)[number]) => p.name ?? 'unknown player';
+  return (
+    <details className="group mt-1">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-1 font-semibold text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+        Loot screenshots ({sent.length}/{sent.length + missing.length}){!loot.open && ' · closed'}
+        <ChevronIcon className="h-4 w-4 transition-transform duration-(--dur-micro) group-open:rotate-180" />
+      </summary>
+      <div className="flex flex-wrap gap-x-8 gap-y-2 pb-1">
+        {missing.length > 0 && (
+          <div>
+            <p className="text-muted">Missing</p>
+            <ul aria-label="Missing screenshots">
+              {missing.map((p) => (
+                <li key={p.discord_user_id}>
+                  {name(p)}
+                  {p.dm_failed ? <span className="text-muted"> (reminder DM not delivered)</span> : p.reminded && <span className="text-muted"> (reminded)</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {sent.length > 0 && (
+          <div>
+            <p className="text-muted">Sent</p>
+            <ul aria-label="Sent screenshots">
+              {sent.map((p) => (
+                <li key={p.discord_user_id}>
+                  {p.message_url ? (
+                    <a className="underline" href={p.message_url} target="_blank" rel="noreferrer">
+                      {name(p)}
+                    </a>
+                  ) : (
+                    name(p)
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {others.length > 0 && (
+          <div>
+            <p className="text-muted">No screenshot needed</p>
+            <ul aria-label="No screenshot needed">
+              {others.map(({ p, why }) => (
+                <li key={p.discord_user_id}>
+                  {name(p)} <span className="text-muted">({why})</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </details>
   );
@@ -188,8 +250,12 @@ export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
                   {entry.responded > 0 && ` · ${entry.responded} ${entry.responded === 1 ? 'player' : 'players'} went`}
                 </span>
                 <Players entry={entry} />
+                {entry.loot && <Loot loot={entry.loot} />}
               </div>
-              <span className={`shrink-0 border-2 px-1.5 text-xs ${STATUS[entry.status].className}`}>{STATUS[entry.status].label}</span>
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                {entry.loot && <RemindLoot spawnId={entry.id} loot={entry.loot} />}
+                <span className={`shrink-0 border-2 px-1.5 text-xs ${STATUS[entry.status].className}`}>{STATUS[entry.status].label}</span>
+              </div>
             </li>
           ))}
         </ol>

@@ -57,6 +57,8 @@ export interface BossSpawn {
 
 /** Wardens and Nemesis bosses have separate Discord channels. */
 export type AlertKind = 'warden' | 'boss';
+/** What a Discord channel can be chosen for: alerts, or the screenshots of the bosses' loot. */
+export type ChannelKind = AlertKind | 'loot';
 
 export interface Me {
   id: number;
@@ -140,6 +142,10 @@ export interface AdminActionEntry {
     | 'delete_report'
     | 'grant_moderator'
     | 'revoke_moderator'
+    | 'set_boss_role'
+    | 'take_boss_role'
+    | 'return_boss_role'
+    | 'excuse_loot'
     | 'set_alert_channel'
     | 'reset_alert_channel'
     | 'bot_maintenance'
@@ -257,6 +263,8 @@ export interface HistoryEntry {
   /** Bosses only: who clicked [On site] / [OMW] on the alerts. */
   on_site?: HistoryEntry['reported_by'][];
   on_my_way?: HistoryEntry['reported_by'][];
+  /** Boss reports whose reporter asked for loot screenshots on Discord; only the reporter and admins get it. */
+  loot?: LootList & { is_yours: boolean };
   created_at: string;
   expires_at: string;
 }
@@ -265,6 +273,42 @@ export interface HistoryPage {
   warden_spawns: HistoryEntry[];
   /** Pass as `before` for the next page; null on the last one. */
   next_before: string | null;
+}
+
+/** The loot screenshots of a boss: who was asked, and who sent theirs. */
+export interface LootList {
+  open: boolean;
+  expires_at: string;
+  /** NO_LOOT / ABSENT: what the player answered; EXCUSED: let off by an admin. */
+  players: { discord_user_id: string; name: string | null; status: 'WAITING' | 'SENT' | 'NO_LOOT' | 'ABSENT' | 'EXCUSED'; dm_failed: boolean; reminded: boolean; message_url: string | null }[];
+}
+
+/** A boss whose loot was asked for over 24 hours ago and is not complete; for admins. */
+export interface MissingLoot {
+  id: string;
+  boss: string;
+  server_name: string;
+  reported_by: HistoryEntry['reported_by'];
+  /** Whether a boss role is chosen for that world, so it can be taken. */
+  has_role: boolean;
+  loot: LootList & { asked_at: string; guild_id: string };
+}
+
+export interface MissingLootState {
+  reports: MissingLoot[];
+  /** `owed`: the bosses whose screenshots bring the role back. */
+  taken_roles: { guild_id: string; server_name: string; discord_user_id: string; name: string | null; taken_at: string; owed: string[] }[];
+  /** The last 30 days, most missed first. */
+  players: { discord_user_id: string; name: string | null; bosses: number; sent: number; missed: number }[];
+}
+
+/** Which Discord role opens the boss channels of a world, per server. */
+export interface BossRoleSettings {
+  enabled: boolean;
+  worlds: string[];
+  /** `assignable`: the bot may give and take the role. */
+  servers: { id: string; name: string; can_manage: boolean; roles: { id: string; name: string; assignable: boolean }[] }[];
+  assignments: { guild_id: string; server_name: string; role_id: string }[];
 }
 
 /** A duel as the staff see it (Players tab): real names, both scores. */

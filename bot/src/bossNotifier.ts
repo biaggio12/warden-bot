@@ -2,6 +2,7 @@ import { ChannelType, DiscordAPIError, escapeMarkdown, type Client, type Message
 import type { AlertChannels } from './alertChannels.js';
 import { AlertPresence } from './alertPresence.js';
 import { bossKillNotice, bossPresence, buildBossMessage, expiredBossAlert, killedBossAlert, parseBossAlert, rolesOfBoss } from './bossMessages.js';
+import { askForLootRow } from './lootMessages.js';
 import type { BossDeleted, BossExpired, BossKilled, BossSpawned } from './events.js';
 import { chunkMentions, killerOf, monsterNameOfAlert, presenceOf, withPresence } from './messages.js';
 import { ignoreUnknownMessage } from './notifier.js';
@@ -161,7 +162,7 @@ export class BossNotifier {
     const end = parseBossAlert(alert)?.expiresAt;
     try {
       const final = bossPresence(withPresence(embed, presence)).toJSON();
-      await alert.edit({ embeds: [killedBossAlert(final, killer, new Date(), this.options.deleteExpired)], components: [] });
+      await alert.edit({ embeds: [killedBossAlert(final, killer, new Date(), this.options.deleteExpired)], components: [askForLootRow(event.spawn_id)] });
     } catch (error) {
       console.warn(`[boss] Could not mark alert ${alert.id} as killed:`, (error as Error).message);
       return;

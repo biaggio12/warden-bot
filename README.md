@@ -63,6 +63,19 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   jest aktywne 30 minut. Nie daje punktów i nie liczy się do podsumowań ani pojedynków. Historia i statystyki bossów
   są osobno (historia pokazuje też, kto kliknął `[On site]` i `[OMW]`): po najechaniu na *History* lub *Stats* (tak jak na *Report*) rozwija się wybór „Wardens / Nemesis”. Tak samo rozdzielony jest
   panel *Reports* gracza w zakładce *Players*.
+- **Screeny z loota:** gdy boss padnie, pod alertem pojawia się `[Ask for loot]` (tylko dla zgłaszającego; to samo robi
+  `/loot`, także gdy alert już zniknął, do 48 godzin od zgłoszenia). Bot pinguje wszystkich z listy `[On site]` na `#loot-<świat>`, z przyciskiem
+  `[Add screenshot]`, a dodane obrazki (do 5, po 10 MB) wrzuca po cichu (bez powiadomień, jak `@silent`) na ten sam kanał (`LOOT_CHANNEL_PREFIX`,
+  albo kanał wybrany w Players → „Discord loot channels”). Z przycisku mogą skorzystać też
+  ci, których nie było na liście. DM wysyła dopiero przypomnienie; gdy nie dojdzie, bot pinguje gracza jeszcze raz na kanale. `/loot` pokazuje zgłaszającemu, kogo brakuje, i pozwala przypomnieć (raz na osobę)
+  oraz dodać lub usunąć graczy (do 50). Tę samą listę widzą w historii bossów na stronie zgłaszający i admini; mają tam też przycisk `Remind`. W zakładce *Players* admini mają sekcję „Missing loot screenshots”: kto po 24 godzinach od prośby nadal nie dodał screena (ostatnie 7 dni) i jak często się to zdarza (ostatnie 30 dni).
+  Obok `[Add screenshot]` są `[No loot]` i `[I wasn't there]`: taki gracz nie jest liczony jako brakujący. Kto nie odpowie w 24 godziny, dostaje DM z przypomnieniem automatycznie.
+- **Rangi do bossów:** w *Players → „Discord boss roles”* admin wybiera dla każdego serwera i świata rangę, która otwiera kanały z bossami. Gdy po 48 godzinach
+  brakuje screena, admin może ją zabrać (`Take role`) albo odpuścić (`Excuse`); bot sam nikomu jej nie zabiera. Gracz dostaje DM i odzyskuje rangę automatycznie po
+  dodaniu wszystkich zaległych screenów z tego świata (także po terminie), albo gdy admin kliknie `Give back`. Wszystko trafia do *Admin history*. Bot potrzebuje uprawnienia
+  *Manage Roles*, a jego rola musi być nad rangą do bossów. O porze podsumowania (`DISCORD_SUMMARY_TIME`) admini (`ADMIN_DISCORD_IDS`) dostają DM z listą nowych zaległości.
+  Admini (`ADMIN_DISCORD_IDS`) mają w `/loot` także otwarte prośby innych graczy i mogą przypomnieć za zgłaszającego, ale nie zmieniają listy. Prośba wygasa po 48 godzinach.
+  Te DM nie zależą od `DISCORD_DM_ENABLED`. Bot potrzebuje na kanale uprawnienia *Attach Files*.
 
 Interfejs użytkownika (aplikacja webowa, wiadomości i komendy bota, komunikaty błędów API) jest po angielsku.
 
@@ -132,10 +145,10 @@ Bez `DISCORD_TOKEN` bot działa w trybie **dry-run**: konsumuje zdarzenia i logu
 
 1. Utwórz aplikację na https://discord.com/developers/applications, w zakładce *Bot* wygeneruj token.
 2. Zaproś bota przez *OAuth2 → URL Generator* ze scope'ami `bot` i `applications.commands`
-   oraz uprawnieniami *View Channels*, *Send Messages*, *Embed Links*, *Read Message History*
-   i *Mention @everyone, @here and All Roles* (`permissions=216064`; to ostatnie tylko dla pingu ról
-   z `DISCORD_PING_ROLE_IDS`, bez niego wystarczy `84992` i rola z „Allow anyone to @mention”), np.
-   `https://discord.com/oauth2/authorize?client_id=<DISCORD_APPLICATION_ID>&scope=bot+applications.commands&permissions=216064`.
+   oraz uprawnieniami *View Channels*, *Send Messages*, *Embed Links*, *Attach Files*, *Read Message History*
+   i *Mention @everyone, @here and All Roles* (`permissions=248832`; to ostatnie tylko dla pingu ról
+   z `DISCORD_PING_ROLE_IDS`, bez niego wystarczy `84992` i rola z „Allow anyone to @mention”; do zabierania rang za brak screena dodaj *Manage Roles*, razem `268684288`), np.
+   `https://discord.com/oauth2/authorize?client_id=<DISCORD_APPLICATION_ID>&scope=bot+applications.commands&permissions=248832`.
    Bot edytuje i usuwa tylko własne wiadomości, więc *Manage Messages* ani privileged intents nie są potrzebne.
 3. Na serwerze utwórz kanały tekstowe `#wardens-<świat>`, np. `#wardens-monza`.
 4. W `.env` ustaw `DISCORD_TOKEN`, `DISCORD_APPLICATION_ID` i (dla natychmiastowej rejestracji

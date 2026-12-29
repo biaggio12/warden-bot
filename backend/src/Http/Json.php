@@ -5,6 +5,7 @@ namespace App\Http;
 use App\Entity\Boss;
 use App\Entity\BossSpawn;
 use App\Entity\Character;
+use App\Entity\LootRequest;
 use App\Entity\Monster;
 use App\Entity\User;
 use App\Entity\WardenSpawn;
@@ -93,6 +94,34 @@ final class Json
     public static function boss(Boss $boss): array
     {
         return ['id' => $boss->getId(), 'name' => $boss->getName(), 'spots' => $boss->getSpots(), 'image_url' => $boss->getImageUrl()];
+    }
+
+    /**
+     * Who sent the loot screenshots asked for and who still has not; for the reporter and admins only.
+     *
+     * @return array<string, mixed>
+     */
+    public static function loot(LootRequest $request, \DateTimeImmutable $now): array
+    {
+        $players = [];
+        foreach ($request->getPlayers() as $id => $p) {
+            $players[] = [
+                'discord_user_id' => (string) $id,
+                'name' => $p['name'],
+                'status' => $p['status'],
+                'dm_failed' => $p['dm_failed'],
+                'reminded' => $p['reminded'],
+                'message_url' => null === $p['message_id'] ? null : \sprintf('https://discord.com/channels/%s/%s/%s', $request->getGuildId(), $p['channel_id'], $p['message_id']),
+            ];
+        }
+
+        return [
+            'guild_id' => $request->getGuildId(),
+            'open' => $request->isOpen($now),
+            'asked_at' => self::date($request->getAskedAt()),
+            'expires_at' => self::date($request->getExpiresAt()),
+            'players' => $players,
+        ];
     }
 
     /**

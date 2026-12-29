@@ -36,6 +36,8 @@ final readonly class DiscordGuildDirectory
         private AlertChannelRepository $assignments,
         #[Autowire('%env(default::NEMESIS_CHANNEL_PREFIX)%')]
         private ?string $bossChannelPrefix = null,
+        #[Autowire('%env(default::LOOT_CHANNEL_PREFIX)%')]
+        private ?string $lootChannelPrefix = null,
     ) {
     }
 
@@ -157,6 +159,7 @@ final readonly class DiscordGuildDirectory
         return match ($kind) {
             AlertKind::Warden => $this->channelPrefix ?? 'wardens-',
             AlertKind::Boss => $this->bossChannelPrefix ?? 'nemesis-',
+            AlertKind::Loot => $this->lootChannelPrefix ?? 'loot-',
         };
     }
 

@@ -31,7 +31,8 @@ class AdminAction
     public const REASON_LENGTH = 255;
 
     public function __construct(
-        User $admin,
+        /** Null: the bot did it by itself. */
+        ?User $admin,
         ?User $player,
         #[ORM\Column(length: 40)]
         private string $action,
@@ -43,7 +44,7 @@ class AdminAction
         ?string $target = null,
         ?string $reason = null,
     ) {
-        $this->adminName = $admin->getDisplayName();
+        $this->adminName = $admin?->getDisplayName() ?? 'The bot';
         $reason = null === $reason ? '' : trim($reason);
         $this->reason = '' === $reason ? null : mb_substr($reason, 0, self::REASON_LENGTH);
         $this->playerName = mb_substr($target ?? $player?->getDisplayName() ?? 'deleted account', 0, 180);
