@@ -47,13 +47,13 @@ final class AlertChannelController extends AbstractController
     #[Route('', name: 'api_admin_alert_channels', methods: ['GET'])]
     public function list(#[CurrentUser] User $admin, #[MapQueryParameter] bool $refresh = false, #[MapQueryParameter] AlertKind $kind = AlertKind::Warden): JsonResponse
     {
-        return $this->notAdmin($admin) ?? $this->state($kind, $refresh);
+        return $this->notStaff($admin) ?? $this->state($kind, $refresh);
     }
 
     #[Route('', name: 'api_admin_alert_channels_set', methods: ['PUT'])]
     public function set(#[CurrentUser] User $admin, #[MapRequestPayload] SetAlertChannelRequest $payload, #[MapQueryParameter] AlertKind $kind = AlertKind::Warden): JsonResponse
     {
-        if ($denied = $this->notAdmin($admin)) {
+        if ($denied = $this->notStaff($admin)) {
             return $denied;
         }
         $guildId = (string) $payload->guildId;
@@ -96,7 +96,7 @@ final class AlertChannelController extends AbstractController
     #[Route('/{guildId<\d{17,20}>}/{world}', name: 'api_admin_alert_channels_reset', methods: ['DELETE'])]
     public function reset(#[CurrentUser] User $admin, string $guildId, string $world, #[MapQueryParameter] AlertKind $kind = AlertKind::Warden): JsonResponse
     {
-        if ($denied = $this->notAdmin($admin)) {
+        if ($denied = $this->notStaff($admin)) {
             return $denied;
         }
         $assignment = $this->assignments->findOneByGuildAndWorld($guildId, $this->worlds->canonicalize($world), $kind);
@@ -161,9 +161,9 @@ final class AlertChannelController extends AbstractController
         return AlertKind::Warden === $kind ? '' : ucfirst($this->label($kind)).', ';
     }
 
-    private function notAdmin(User $user): ?JsonResponse
+    private function notStaff(User $user): ?JsonResponse
     {
-        return $this->admins->isAdmin($user) ? null : Problem::response(403, 'Admins only.');
+        return $this->admins->isStaff($user) ? null : Problem::response(403, 'Admins and moderators only.');
     }
 
     private function invalid(string $field, string $message): JsonResponse

@@ -39,19 +39,14 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
  * Admins (and the admin's own account) cannot be blocked, deleted or unlinked here:
  * admin rights follow the Discord account, so that would lock an admin out.
  *
- * Moderators (granted here by an admin) see the tab, report stats and history, delete
- * reports, block / unblock and manage characters, but only of players who are not staff.
- * Unlinking Discord, resetting passwords, deleting accounts and the moderator rank stay
- * with the admins.
+ * Moderators (the rank is granted here) may do everything admins may, except change the
+ * account of an admin or a moderator.
  *
  * Every action takes an optional `reason` in the JSON body, kept in the admin history.
  */
 #[Route('/api/v1/admin')]
 final class AdminController extends AbstractController
 {
-    private const ADMINS = 'admins';
-    private const STAFF = 'staff';
-
     /** Extra words for the history entry of the action in progress (e.g. which character). */
     private ?string $details = null;
 
@@ -70,7 +65,7 @@ final class AdminController extends AbstractController
     #[Route('/actions', name: 'api_admin_actions', methods: ['GET'])]
     public function actions(#[CurrentUser] User $admin): JsonResponse
     {
-        if ($denied = $this->notAllowed($admin, self::STAFF)) {
+        if ($denied = $this->notAllowed($admin)) {
             return $denied;
         }
         $actions = $this->em->getRepository(AdminAction::class)->findBy([], ['createdAt' => 'DESC', 'id' => 'DESC'], 50);
@@ -95,7 +90,7 @@ final class AdminController extends AbstractController
             $tokens->deleteAllOf($player);
 
             return null;
-        }, 'reset_password', self::ADMINS);
+        }, 'reset_password');
 
         if (null === $password) {
             return $response;
@@ -107,7 +102,7 @@ final class AdminController extends AbstractController
     #[Route('/users', name: 'api_admin_users', methods: ['GET'])]
     public function users(#[CurrentUser] User $admin): JsonResponse
     {
-        if ($denied = $this->notAllowed($admin, self::STAFF)) {
+        if ($denied = $this->notAllowed($admin)) {
             return $denied;
         }
 
@@ -124,7 +119,7 @@ final class AdminController extends AbstractController
         #[MapQueryParameter] ?string $until = null,
         #[MapQueryParameter] AlertKind $kind = AlertKind::Warden,
     ): JsonResponse {
-        if ($denied = $this->notAllowed($admin, self::STAFF)) {
+        if ($denied = $this->notAllowed($admin)) {
             return $denied;
         }
         if (null === $this->users->find($id)) {
@@ -152,7 +147,7 @@ final class AdminController extends AbstractController
         MessageBusInterface $bus,
         #[MapQueryParameter] AlertKind $kind = AlertKind::Warden,
     ): JsonResponse {
-        if ($denied = $this->notAllowed($admin, self::STAFF)) {
+        if ($denied = $this->notAllowed($admin)) {
             return $denied;
         }
         $isBoss = AlertKind::Boss === $kind;
@@ -171,7 +166,7 @@ final class AdminController extends AbstractController
         return $this->json(['user' => null === $reporter ? null : $this->directory->one((int) $reporter->getId())]);
     }
 
-    /** Admins only: the Players tab for another player, without the admin-only actions. */
+    /** The Players tab for another player. */
     #[Route('/users/{id<\d+>}/moderator', name: 'api_admin_user_moderator_grant', methods: ['POST'])]
     public function grantModerator(int $id, #[CurrentUser] User $admin): JsonResponse
     {
@@ -185,7 +180,7 @@ final class AdminController extends AbstractController
             $player->setModerator(true);
 
             return null;
-        }, 'grant_moderator', self::ADMINS);
+        }, 'grant_moderator');
     }
 
     #[Route('/users/{id<\d+>}/moderator', name: 'api_admin_user_moderator_revoke', methods: ['DELETE'])]
@@ -198,7 +193,7 @@ final class AdminController extends AbstractController
             $player->setModerator(false);
 
             return null;
-        }, 'revoke_moderator', self::ADMINS);
+        }, 'revoke_moderator');
     }
 
     /** Can no longer log in, report or be pinged; their sessions stop working at once. */
@@ -227,14 +222,14 @@ final class AdminController extends AbstractController
             $player->unlinkDiscord();
 
             return null;
-        }, 'unlink_discord', self::ADMINS);
+        }, 'unlink_discord');
     }
 
     /** Characters, bestiary and sessions go with it; the reports stay in the stats without a reporter. */
     #[Route('/users/{id<\d+>}', name: 'api_admin_user_delete', methods: ['DELETE'])]
     public function delete(int $id, #[CurrentUser] User $admin): Response
     {
-        if ($denied = $this->notAllowed($admin, self::ADMINS)) {
+        if ($denied = $this->notAllowed($admin)) {
             return $denied;
         }
         $player = $this->users->find($id) ?? throw $this->createNotFoundException('Player not found.');
@@ -292,13 +287,13 @@ final class AdminController extends AbstractController
     /**
      * Applies `$change` to the player and answers with their updated row. `$change` may
      * answer with a problem instead. `$protect`: refused for admins and one's own account.
-     * Moderators never change staff accounts. `$who`: who may do it (STAFF or ADMINS).
+     * Moderators never change staff accounts.
      *
      * @param callable(User): (JsonResponse|null|void) $change
      */
-    private function onPlayer(User $admin, int $id, bool $protect, callable $change, string $what, string $who = self::STAFF): JsonResponse
+    private function onPlayer(User $admin, int $id, bool $protect, callable $change, string $what): JsonResponse
     {
-        if ($denied = $this->notAllowed($admin, $who)) {
+        if ($denied = $this->notAllowed($admin)) {
             return $denied;
         }
         $player = $this->users->find($id) ?? throw $this->createNotFoundException('Player not found.');
@@ -355,15 +350,8 @@ final class AdminController extends AbstractController
         return null;
     }
 
-    private function notAllowed(User $actor, string $who): ?JsonResponse
+    private function notAllowed(User $actor): ?JsonResponse
     {
-        if ($this->admins->isAdmin($actor)) {
-            return null;
-        }
-        if (self::STAFF === $who && $this->admins->isStaff($actor)) {
-            return null;
-        }
-
-        return Problem::response(403, self::STAFF === $who ? 'Admins and moderators only.' : 'Admins only.');
+        return $this->admins->isStaff($actor) ? null : Problem::response(403, 'Admins and moderators only.');
     }
 }

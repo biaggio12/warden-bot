@@ -35,6 +35,7 @@ final class BossSpawnApiTest extends ApiTestCase
     {
         $user = $this->createUser();
         $user->linkDiscord(self::DISCORD_ID, 'lukasz');
+        $user->setModerator(true); // sees the list below
         $this->createCharacter($user);
 
         $token = $this->tokenFor($user);
@@ -81,7 +82,9 @@ final class BossSpawnApiTest extends ApiTestCase
 
     public function testTheLocationIsOptional(): void
     {
-        $token = $this->tokenFor($this->createUser(discordUserId: self::DISCORD_ID));
+        $user = $this->createUser(discordUserId: self::DISCORD_ID);
+        $user->setModerator(true); // may report the same boss again
+        $token = $this->tokenFor($user);
         $tyrn = $this->boss('Tyrn')->getId();
 
         self::assertSame('Ferumbras Citadel, Kharos', $this->report($token)['location'], 'its only spot');
@@ -100,7 +103,9 @@ final class BossSpawnApiTest extends ApiTestCase
 
     public function testLimitsReports(): void
     {
-        $token = $this->tokenFor($this->createUser(discordUserId: self::DISCORD_ID));
+        $user = $this->createUser(discordUserId: self::DISCORD_ID);
+        $user->setModerator(true); // may report the same boss again
+        $token = $this->tokenFor($user);
         for ($i = 0; $i < 5; ++$i) {
             $this->report($token);
             self::assertResponseStatusCodeSame(201);
@@ -125,7 +130,7 @@ final class BossSpawnApiTest extends ApiTestCase
 
         $this->requestJson('POST', "/api/v1/boss-spawns/$id/kill", null, $other);
         self::assertResponseStatusCodeSame(409);
-        self::assertSame([], $this->requestJson('GET', '/api/v1/boss-spawns', null, $other)['boss_spawns']);
+        self::assertSame([], $this->requestJson('GET', '/api/v1/boss-spawns', null, self::BOT_TOKEN, ['X-Discord-User-Id' => self::DISCORD_ID])['boss_spawns']);
     }
 
     public function testExpiresOnlyOverdueReports(): void
@@ -150,6 +155,7 @@ final class BossSpawnApiTest extends ApiTestCase
     public function testHistoryListsBossReportsOnly(): void
     {
         [$user, $other] = [$this->createUser(discordUserId: self::DISCORD_ID), $this->createUser('other@example.com', '223456789012345678')];
+        $user->setModerator(true);
         $old = $this->pastReport('Tyrn', $user, '-3 days', null);
         $new = $this->pastReport('Ferumbras', $other, '-1 day', 'Roof');
         $this->em->flush();
@@ -174,6 +180,7 @@ final class BossSpawnApiTest extends ApiTestCase
     {
         $user = $this->createUser();
         $user->linkDiscord(self::DISCORD_ID, 'lukasz');
+        $user->setModerator(true);
         $this->createCharacter($user);
         $id = $this->pastReport('Tyrn', $user, '-1 day');
         $quiet = $this->pastReport('Tyrn', $user, '-2 days');
@@ -208,6 +215,7 @@ final class BossSpawnApiTest extends ApiTestCase
     {
         $user = $this->createUser(discordUserId: self::DISCORD_ID);
         $other = $this->createUser('other@example.com', '223456789012345678');
+        $user->setModerator(true);
         $this->pastReport('Tyrn', $other, '-1 day');
         $this->pastReport('Tyrn', $other, '-2 days');
         $this->pastReport('Ferumbras', $user, '-10 days');

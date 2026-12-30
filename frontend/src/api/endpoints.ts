@@ -59,17 +59,20 @@ export const endpoints = {
     /** Answers with the reporter's updated row (null when their account is gone). */
     deleteReport: (spawnId: string, reason?: string) => api<{ user: Player | null }>('DELETE', `/admin/reports/${spawnId}`, { reason }),
     deleteBossReport: (spawnId: string, reason?: string) => api<{ user: Player | null }>('DELETE', `/admin/reports/${spawnId}?kind=boss`, { reason }),
-    /** Admins only: loot screenshots still missing 24 hours after they were asked for. */
+    /** Staff only: loot screenshots still missing 24 hours after they were asked for. */
     missingLoot: () => api<MissingLootState>('GET', '/admin/missing-loot'),
     excuseLoot: (spawnId: string, playerId: string) => api<MissingLootState>('POST', `/admin/missing-loot/${spawnId}/players/${playerId}/excuse`),
     takeBossRole: (spawnId: string, playerId: string) => api<MissingLootState>('POST', `/admin/missing-loot/${spawnId}/players/${playerId}/take-role`),
     giveBossRoleBack: (guildId: string, serverName: string, playerId: string) =>
       api<MissingLootState>('POST', `/admin/missing-loot/taken-roles/${guildId}/${encodeURIComponent(serverName)}/${playerId}/give-back`),
-    /** Admins only: the role that opens the boss channels, per server and world. */
+    /** Staff only: the role that opens the boss channels, per server and world. */
     bossRoles: () => api<BossRoleSettings>('GET', '/admin/boss-roles'),
     /** `roleId` null: none. */
     setBossRole: (guildId: string, serverName: string, roleId: string | null) =>
       api<BossRoleSettings>('PUT', '/admin/boss-roles', { guild_id: guildId, server_name: serverName, role_id: roleId }),
+    /** Every role of the server whose members see the bosses on the website. */
+    setBossViewRoles: (guildId: string, roleIds: string[]) =>
+      api<BossRoleSettings>('PUT', '/admin/boss-roles/view', { guild_id: guildId, role_ids: roleIds }),
     actions: () => api<{ actions: AdminActionEntry[] }>('GET', '/admin/actions').then((r) => r.actions),
     /** `from` / `until`: ISO date-times; `userId`: only that player's duels. */
     duels: (filter: { from?: string; until?: string; userId?: number } = {}) => {
@@ -92,15 +95,15 @@ export const endpoints = {
       return api<{ from: string; until: string; pairs: DeadClickPair[] }>('GET', `/admin/dead-clicks${qs ? `?${qs}` : ''}`);
     },
     duelDetails: (id: string) => api<{ duel: AdminDuel; reports: DuelReport[] }>('GET', `/admin/duels/${id}`),
-    /** Admins only. `refresh` reads the channels from Discord again. */
+    /** Staff only. `refresh` reads the channels from Discord again. */
     alertChannels: (refresh = false, kind: ChannelKind = 'warden') =>
       api<AlertChannelSettings>('GET', `/admin/alert-channels?kind=${kind}${refresh ? '&refresh=1' : ''}`),
     setAlertChannel: (guildId: string, serverName: string, channelId: string, kind: ChannelKind = 'warden') =>
       api<AlertChannelSettings>('PUT', `/admin/alert-channels?kind=${kind}`, { guild_id: guildId, server_name: serverName, channel_id: channelId }),
-    /** Admins only: the bot posts "down for a moment" in every alert channel. */
+    /** Staff only: the bot posts "down for a moment" in every alert channel. */
     botMaintenance: (minutes: number | null, message: string | null) =>
       api<{ back_at: string | null }>('POST', '/admin/bot-maintenance', { minutes, message }),
-    /** Admins only: the bot posts "back" in every alert channel. */
+    /** Staff only: the bot posts "back" in every alert channel. */
     botBackOnline: (message: string | null) => api<unknown>('POST', '/admin/bot-back-online', { message }),
     /** Back to the channel named <prefix><world>. */
     resetAlertChannel: (guildId: string, serverName: string, kind: ChannelKind = 'warden') =>
@@ -139,7 +142,7 @@ export const endpoints = {
   /** Any player may say a boss is dead; it closes the report for everyone. */
   killBoss: (id: string) => api<BossSpawn>('POST', `/boss-spawns/${id}/kill`),
 
-  /** The bot messages those whose loot screenshots are missing, each once; only for the boss's reporter and admins. */
+  /** The bot messages those whose loot screenshots are missing, each once; only for the boss's reporter and staff. */
   remindAboutLoot: (id: string) => api<{ players: number }>('POST', `/boss-spawns/${id}/loot/remind`),
   /** Past boss reports, filtered like `history`; `monsterId` is the boss. */
   bossHistory: (filter: HistoryFilter) =>

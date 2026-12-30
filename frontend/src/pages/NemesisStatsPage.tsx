@@ -1,4 +1,6 @@
 import { endpoints } from '../api/endpoints';
+import { needsBossRole } from '../api/client';
+import BossRoleNeeded from '../components/BossRoleNeeded';
 import { PageHead } from '../components/PageHead';
 import { useAsync } from '../lib/useAsync';
 import { DailyChart, Leaderboard, StatTile, TopList, useStatsPeriod } from './StatsPage';
@@ -8,6 +10,15 @@ export default function NemesisStatsPage() {
   const { period, range, picker } = useStatsPeriod();
   const stats = useAsync(() => endpoints.bossStats(period, range), [period, range.from, range.to]);
   const data = stats.data;
+
+  if (needsBossRole(stats.error)) {
+    return (
+      <>
+        <PageHead title="Nemesis stats" lead="Who reports the most Nemesis bosses, and which ones turn up." />
+        <BossRoleNeeded />
+      </>
+    );
+  }
 
   return (
     <>
