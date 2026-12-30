@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
 import { endpoints } from '../api/endpoints';
 import NemesisStatsPage from './NemesisStatsPage';
 
@@ -36,4 +37,10 @@ it('loads the custom range chosen on the Warden side', async () => {
   expect(await screen.findByText('Tyrn')).toBeInTheDocument();
   expect(screen.getByLabelText('From')).toHaveValue('2026-12-01');
   expect(endpoints.bossStats).toHaveBeenLastCalledWith('custom', { from: '2026-12-01', to: '2026-12-10' });
+});
+
+it('tells a player without the role why there are no stats', async () => {
+  vi.mocked(endpoints.bossStats).mockRejectedValue(new ApiError(403, { code: 'boss_role_required' }));
+  render(<NemesisStatsPage />);
+  expect(await screen.findByText('You need a Nemesis role to see this')).toBeInTheDocument();
 });

@@ -16,6 +16,8 @@ use App\Repository\BossRepository;
 use App\Repository\BossSpawnRepository;
 use App\Repository\LootRequestRepository;
 use App\Security\AdminPolicy;
+use App\Security\ApiTokenAuthenticator;
+use App\Service\BossAccess;
 use App\Service\BossStats;
 use App\Service\DiscordGuildDirectory;
 use App\Service\ReporterInfo;
@@ -28,6 +30,7 @@ use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -35,7 +38,10 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Uid\Uuid;
 
-/** Reports of Nemesis bosses. Unlike Wardens they earn no points and ping a Discord role. */
+/**
+ * Reports of Nemesis bosses. Unlike Wardens they earn no points and ping a Discord role.
+ * Any player may report one; seeing them takes a role on Discord (BossAccess).
+ */
 #[Route('/api/v1/boss-spawns')]
 final class BossSpawnController extends AbstractController
 {
@@ -50,12 +56,18 @@ final class BossSpawnController extends AbstractController
         private readonly EntityManagerInterface $em,
         private readonly MessageBusInterface $bus,
         private readonly LoggerInterface $logger,
+        private readonly BossAccess $access,
     ) {
     }
 
     #[Route('', name: 'api_boss_spawns_list', methods: ['GET'])]
-    public function list(#[MapQueryParameter('server_name')] ?string $serverName = null): JsonResponse
+    public function list(Request $request, #[CurrentUser] User $user, #[MapQueryParameter('server_name')] ?string $serverName = null): JsonResponse
     {
+        // The bot looks for a report already made before it sends another one for a player.
+        if (!$request->attributes->has(ApiTokenAuthenticator::VIA_BOT) && null !== $refusal = $this->access->refusal($user)) {
+            return $refusal;
+        }
+
         return $this->json(['boss_spawns' => array_map($this->view(...), $this->spawns->findActive($serverName, $this->clock->now()))]);
     }
 
@@ -76,6 +88,9 @@ final class BossSpawnController extends AbstractController
         #[MapQueryParameter] ?string $from = null,
         #[MapQueryParameter] ?string $until = null,
     ): JsonResponse {
+        if (null !== $refusal = $this->access->refusal($user)) {
+            return $refusal;
+        }
         if (null !== $before && !Uuid::isValid($before)) {
             return Problem::response(400, 'before must be the id of a report.');
         }
@@ -98,8 +113,12 @@ final class BossSpawnController extends AbstractController
 
     /** Everyone who has reported a boss, for the History tab's player filter. */
     #[Route('/reporters', name: 'api_boss_spawns_reporters', methods: ['GET'])]
-    public function reporters(SpawnHistory $history): JsonResponse
+    public function reporters(#[CurrentUser] User $user, SpawnHistory $history): JsonResponse
     {
+        if (null !== $refusal = $this->access->refusal($user)) {
+            return $refusal;
+        }
+
         return $this->json(['reporters' => $history->reporters(AlertKind::Boss)]);
     }
 
@@ -112,6 +131,9 @@ final class BossSpawnController extends AbstractController
         #[MapQueryParameter] ?string $from = null,
         #[MapQueryParameter] ?string $to = null,
     ): JsonResponse {
+        if (null !== $refusal = $this->access->refusal($user)) {
+            return $refusal;
+        }
         try {
             $window = StatsWindow::resolve($period, $from, $to, $this->clock->now());
         } catch (\InvalidArgumentException $e) {
@@ -123,6 +145,7 @@ final class BossSpawnController extends AbstractController
 
     #[Route('', name: 'api_boss_spawns_create', methods: ['POST'])]
     public function create(
+        Request $request,
         #[CurrentUser] User $user,
         #[MapRequestPayload] CreateBossSpawnRequest $payload,
         BossRepository $bosses,
@@ -143,9 +166,20 @@ final class BossSpawnController extends AbstractController
             return $this->invalid('discord_guild_id', 'You are not a member of this Discord server.');
         }
 
+        // The website warns those who see the active bosses before they ping everyone again. The
+        // others cannot be shown the report, so it is refused.
+        $world = $worlds->canonicalize((string) $payload->serverName);
+        if (!$request->attributes->has(ApiTokenAuthenticator::VIA_BOT) && false === $this->access->canSee($user)) {
+            foreach ($this->spawns->findActive($world, $this->clock->now()) as $active) {
+                if ($active->getBoss() === $boss) {
+                    return Problem::response(409, \sprintf('%s is already reported on %s. Its alert is already out on Discord.', $boss->getName(), $world), ['code' => 'already_reported']);
+                }
+            }
+        }
+
         // The check and the insert run under a lock on the player, so parallel requests
         // cannot all slip under the limit.
-        $spawn = $this->em->wrapInTransaction(function () use ($user, $payload, $boss, $worlds): ?BossSpawn {
+        $spawn = $this->em->wrapInTransaction(function () use ($user, $payload, $boss, $world): ?BossSpawn {
             $this->em->lock($user, LockMode::PESSIMISTIC_WRITE);
             $now = $this->clock->now();
             $since = $now->modify(\sprintf('-%d seconds', self::REPORT_WINDOW_SECONDS));
@@ -154,7 +188,7 @@ final class BossSpawnController extends AbstractController
             }
             $spawn = new BossSpawn(
                 boss: $boss,
-                serverName: $worlds->canonicalize((string) $payload->serverName),
+                serverName: $world,
                 locationDescription: $payload->locationDescription,
                 reportedBy: $user,
                 createdAt: $now,
@@ -201,7 +235,7 @@ final class BossSpawnController extends AbstractController
     }
 
     /**
-     * The reporter, or an admin for them, reminds the players whose loot screenshots are
+     * The reporter, or staff for them, reminds the players whose loot screenshots are
      * missing, like [Remind] in /loot. The bot sends the messages and marks the players, so nothing changes here yet.
      */
     #[Route('/{id}/loot/remind', name: 'api_boss_spawns_loot_remind', methods: ['POST'])]
@@ -209,8 +243,8 @@ final class BossSpawnController extends AbstractController
     {
         $spawn = $this->spawns->findByIdString($id) ?? throw $this->createNotFoundException('Report not found.');
         $discordUserId = $user->getDiscordUserId();
-        if (null === $discordUserId || ($spawn->getReportedBy() !== $user && !$admins->isAdmin($user))) {
-            return Problem::response(403, 'Only the player who reported this boss or an admin can remind the others.');
+        if (null === $discordUserId || ($spawn->getReportedBy() !== $user && !$admins->isStaff($user))) {
+            return Problem::response(403, 'Only the player who reported this boss, an admin or a moderator can remind the others.');
         }
         $request = $requests->find($spawn->getId());
         if (null === $request) {

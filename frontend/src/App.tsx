@@ -27,7 +27,7 @@ const TABS = [
   { id: 'characters', label: 'Characters', short: 'Characters' },
 ] as const;
 
-/** Only for admins (ADMIN_DISCORD_IDS); the API refuses everyone else anyway. */
+/** Only for admins (ADMIN_DISCORD_IDS) and moderators; the API refuses everyone else anyway. */
 const ADMIN_TAB = { id: 'players', label: 'Players', short: 'Players' } as const;
 
 /** Tabs with a Warden and a Nemesis view: `#history` and `#history-nemesis`. */

@@ -3,6 +3,7 @@
 namespace App\Tests\Functional;
 
 use App\Entity\AdminAction;
+use App\Entity\User;
 use App\Message\BotBackOnlineEvent;
 use App\Message\BotMaintenanceEvent;
 use App\Security\AdminPolicy;
@@ -52,18 +53,21 @@ final class BotMaintenanceApiTest extends ApiTestCase
         self::assertSame([], $this->sentEvents());
     }
 
-    public function testOnlyAdminsMayPostIt(): void
+    public function testOnlyStaffMayPostIt(): void
     {
-        $moderator = $this->createUser('mod@example.com', '123456789012345678');
-        $moderator->setModerator(true);
-        $this->em->flush();
-        $token = $this->tokenFor($moderator);
+        $user = $this->createUser('mod@example.com', '123456789012345678');
+        $token = $this->tokenFor($user);
         $this->grantAdmins();
 
         $this->requestJson('POST', '/api/v1/admin/bot-maintenance', ['minutes' => 15], $token);
-
         self::assertResponseStatusCodeSame(403);
         self::assertSame([], $this->sentEvents());
+
+        $user = $this->em->find(User::class, $user->getId());
+        $user->setModerator(true);
+        $this->em->flush();
+        $this->requestJson('POST', '/api/v1/admin/bot-maintenance', ['minutes' => 15], $token);
+        self::assertResponseStatusCodeSame(202);
     }
 
     public function testAdminPostsThatTheBotIsBack(): void

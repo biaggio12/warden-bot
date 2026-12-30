@@ -12,6 +12,8 @@ export interface Problem {
   title?: string;
   status?: number;
   detail?: string;
+  /** Says which problem it is, where the app reacts to it. */
+  code?: string;
   violations?: Violation[];
 }
 
@@ -31,6 +33,11 @@ export class ApiError extends Error {
     }
     return errors;
   }
+}
+
+/** The player has none of the Discord roles that show the reported bosses. */
+export function needsBossRole(error: unknown): boolean {
+  return error instanceof ApiError && error.problem?.code === 'boss_role_required';
 }
 
 export type TokenProvider = () => string | null;

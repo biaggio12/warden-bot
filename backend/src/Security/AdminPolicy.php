@@ -8,9 +8,9 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 /**
  * Staff of the Players tab. Admins are the accounts linked to the Discord ids listed in ADMIN_DISCORD_IDS
  * (comma separated). Admin rights follow the Discord account, so they need no
- * migration and are granted or taken away by editing .env. Moderators are granted by an
- * admin on the website (users.moderator) and get the Players tab without the admin-only
- * actions; an admin is never a moderator too.
+ * migration and are granted or taken away by editing .env. Moderators are granted on the
+ * website (users.moderator) and get the whole Players tab, but cannot change the accounts of
+ * other staff; an admin is never a moderator too.
  */
 final readonly class AdminPolicy
 {

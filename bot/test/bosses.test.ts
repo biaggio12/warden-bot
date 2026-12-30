@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AlertChannels } from '../src/alertChannels.js';
 import { AlertPresence } from '../src/alertPresence.js';
 import { ApiError, type ApiClient, type Boss } from '../src/api.js';
-import { BossCommand } from '../src/bossCommand.js';
+import { BossButtons } from '../src/bossButtons.js';
 import { parseBossAlert, parseBossButton, rolesOfBoss } from '../src/bossMessages.js';
 import { BossMentions } from '../src/bossMentions.js';
 import { BossNotifier, type BossNotifierOptions } from '../src/bossNotifier.js';
@@ -297,22 +297,12 @@ describe('boss events', () => {
   });
 });
 
-describe('/nemesis and its buttons', () => {
+describe('the buttons of a boss alert', () => {
   function handler() {
-    const api = {
-      getBosses: vi.fn().mockResolvedValue([
-        { id: 24, name: 'Ferumbras', spots: ['Ferumbras Citadel, Kharos'] },
-        { id: 25, name: 'Tyrn', spots: ['Drefia Wyrm Lair', 'Vandura Wyrm Cave'] },
-      ]),
-      getCities: vi.fn().mockResolvedValue(['Edron']),
-      getWorlds: vi.fn().mockResolvedValue(['Monza']),
-      getCharacters: vi.fn().mockResolvedValue([]),
-      reportBoss: vi.fn(async (_user: string, _report: { location_description: string | null }) => undefined),
-      killBoss: vi.fn().mockResolvedValue(undefined),
-    };
-    const catalog = new MonsterCatalog(api as unknown as ApiClient);
-    const bosses = new BossCommand(api as unknown as ApiClient, catalog, new AlertChannels(async () => [], 'nemesis-'), new AlertPresence());
-    return { api, handler: new InteractionHandler(api as unknown as ApiClient, catalog, 'http://web', 'wardens-', undefined, undefined, null, bosses) };
+    const api = { killBoss: vi.fn().mockResolvedValue(undefined) };
+    const client = api as unknown as ApiClient;
+    const bosses = new BossButtons(client, new AlertPresence());
+    return { api, handler: new InteractionHandler(client, new MonsterCatalog(client), 'http://web', 'wardens-', undefined, undefined, null, bosses) };
   }
   const interaction = (overrides: Record<string, unknown>) => ({
     isAutocomplete: () => false,
@@ -329,63 +319,8 @@ describe('/nemesis and its buttons', () => {
     reply: vi.fn(async (_: unknown) => undefined),
     ...overrides,
   });
-  const command = (options: Record<string, string>, channel = 'nemesis-monza') =>
-    interaction({
-      isChatInputCommand: () => true,
-      commandName: 'nemesis',
-      channel: { id: 'c', name: channel },
-      options: { getString: (name: string) => options[name] ?? null },
-    });
-
-  it('is registered', () => expect(commands.map((c) => c.name)).toContain('nemesis'));
-
-  it("reports on the channel's world", async () => {
-    const { api, handler: h } = handler();
-    const i = command({ boss: '24' });
-    await h.handle(i as never);
-
-    expect(api.reportBoss).toHaveBeenCalledWith('7', {
-      boss_id: 24,
-      server_name: 'Monza',
-      location_description: null,
-      additional_info: null,
-      discord_guild_id: 'guild-1',
-      role_tagged: false,
-    });
-    expect(i.editReply).toHaveBeenCalledWith({ components: [], content: expect.stringContaining('#nemesis-monza') });
-  });
-
-  it('asks where a boss with several spots is', async () => {
-    const { api, handler: h } = handler();
-    const ask = async (answer: () => Promise<unknown>) => {
-      const i = command({ boss: 'Tyrn' });
-      i.editReply.mockResolvedValueOnce({ awaitMessageComponent: vi.fn(answer) } as never);
-      await h.handle(i as never);
-      return i;
-    };
-
-    const first = await ask(async () => ({ values: ['1'], deferUpdate: vi.fn() }));
-    const [row] = (first.editReply.mock.calls[0]![0] as { components: { toJSON(): any }[] }).components;
-    expect(row!.toJSON().components[0].options.map((o: { label: string }) => o.label)).toEqual(['Drefia Wyrm Lair', 'Vandura Wyrm Cave', 'Not sure']);
-    expect(api.reportBoss.mock.calls[0]![1].location_description).toBe('Vandura Wyrm Cave');
-
-    await ask(async () => ({ values: ['unknown'], deferUpdate: vi.fn() }));
-    expect(api.reportBoss.mock.calls[1]![1].location_description).toBeNull();
-
-    await ask(async () => Promise.reject(new Error('time')));
-    expect(api.reportBoss).toHaveBeenCalledTimes(2);
-  });
-
-  it('explains what is wrong', async () => {
-    const { api, handler: h } = handler();
-    const unknown = command({ boss: 'Dragon' });
-    await h.handle(unknown as never);
-    const elsewhere = command({ boss: 'Ferumbras' }, 'general');
-    await h.handle(elsewhere as never);
-
-    expect(unknown.editReply.mock.calls[0]).toEqual([{ content: '⚠️ Unknown boss "Dragon". Pick one from the suggestions.', components: [] }]);
-    expect((elsewhere.editReply.mock.calls[0]![0] as { content: string }).content).toContain('use /nemesis in a #nemesis-<world> channel');
-    expect(api.reportBoss).not.toHaveBeenCalled();
+  it('are all there is: bosses are reported on the website or by tagging the role', () => {
+    expect(commands.map((c) => c.name)).not.toContain('nemesis');
   });
 
   it('[Dead] asks first, then closes the report', async () => {

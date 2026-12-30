@@ -22,7 +22,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 /**
- * Admins (not moderators): before a deploy, the bot posts "down for a moment" in every
+ * Admins and moderators: before a deploy, the bot posts "down for a moment" in every
  * alert channel on every Discord server, and after it "back". The same notices as the bot's
  * /maintenance start and /maintenance end.
  */
@@ -42,8 +42,8 @@ final class BotMaintenanceController extends AbstractController
         MessageBusInterface $bus,
         #[MapRequestPayload] BotMaintenanceRequest $payload = new BotMaintenanceRequest(),
     ): JsonResponse {
-        if (!$this->admins->isAdmin($admin)) {
-            return Problem::response(403, 'Admins only.');
+        if (!$this->admins->isStaff($admin)) {
+            return Problem::response(403, 'Admins and moderators only.');
         }
         $now = $this->clock->now();
         $backAt = null === $payload->minutes ? null : $now->modify(\sprintf('+%d minutes', $payload->minutes));
@@ -64,8 +64,8 @@ final class BotMaintenanceController extends AbstractController
         MessageBusInterface $bus,
         #[MapRequestPayload] BotBackOnlineRequest $payload = new BotBackOnlineRequest(),
     ): JsonResponse {
-        if (!$this->admins->isAdmin($admin)) {
-            return Problem::response(403, 'Admins only.');
+        if (!$this->admins->isStaff($admin)) {
+            return Problem::response(403, 'Admins and moderators only.');
         }
         $this->em->persist(new AdminAction($admin, null, 'bot_back_online', null, $this->clock->now(), target: 'Discord'));
         $this->em->flush();

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
 import { endpoints } from '../api/endpoints';
 import type { HistoryEntry } from '../api/types';
 import HistoryPage from './HistoryPage';
@@ -176,5 +177,16 @@ describe('HistoryPage', () => {
     await user.click(screen.getByRole('button', { name: 'Remind (1)' }));
     expect(await screen.findByText('The bot is messaging them on Discord.')).toBeInTheDocument();
     expect(mocked.remindAboutLoot).toHaveBeenLastCalledWith('a');
+  });
+
+  it('tells a player without the role why there is no boss history', async () => {
+    mocked.bosses.mockResolvedValue([]);
+    mocked.worlds.mockResolvedValue([]);
+    mocked.bossHistory.mockRejectedValue(new ApiError(403, { code: 'boss_role_required' }));
+    mocked.bossReporters.mockRejectedValue(new ApiError(403, { code: 'boss_role_required' }));
+    render(<HistoryPage kind="boss" />);
+
+    expect(await screen.findByText('You need a Nemesis role to see this')).toBeInTheDocument();
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
   });
 });

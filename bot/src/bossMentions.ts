@@ -1,13 +1,29 @@
-import { ActionRowBuilder, ComponentType, MessageFlags, escapeMarkdown, type Message, type StringSelectMenuBuilder } from 'discord.js';
+import { ActionRowBuilder, ComponentType, MessageFlags, StringSelectMenuBuilder, escapeMarkdown, type Message } from 'discord.js';
 import type { AlertChannels } from './alertChannels.js';
 import { ApiError, type ApiClient, type Boss } from './api.js';
-import { SPOT_TIMEOUT_MS, pickedSpot, spotMenu } from './bossCommand.js';
 import { rolesOfBoss } from './bossMessages.js';
 import type { CachedList, MonsterCatalog } from './monsterCatalog.js';
 import { ignoreUnknownMessage } from './notifier.js';
 
 /** How long the bot's answer about a problem stays in the channel. */
 const HINT_MS = 30_000;
+const SPOT_MENU = 'bspot';
+const NOT_SURE = 'unknown';
+/** How long the bot waits for the place; a boss does not wait much longer. */
+const SPOT_TIMEOUT_MS = 2 * 60_000;
+
+/** The places a boss can be at, to choose from. */
+function spotMenu(boss: Boss): StringSelectMenuBuilder {
+  return new StringSelectMenuBuilder()
+    .setCustomId(SPOT_MENU)
+    .setPlaceholder('Choose the place')
+    .addOptions([...boss.spots.map((spot, i) => ({ label: spot, value: String(i) })), { label: 'Not sure', value: NOT_SURE }]);
+}
+
+/** The place behind a value of spotMenu; null for "Not sure". */
+function pickedSpot(boss: Boss, value: string): string | null {
+  return value === NOT_SURE ? null : boss.spots[Number(value)]!;
+}
 
 /**
  * A player who mentions a boss's role (@Dracola) in a Nemesis channel reports that boss.
@@ -94,7 +110,7 @@ export class BossMentions {
   }
 
   private async explain(message: Message, error: unknown): Promise<void> {
-    let content = '⚠️ The boss could not be reported. Try /nemesis.';
+    let content = `⚠️ The boss could not be reported. Try the website: ${this.frontendUrl}`;
     if (error instanceof ApiError && error.isDiscordNotLinked) {
       content = `⚠️ To report a boss by tagging it, link your Discord account first: ${this.frontendUrl}`;
     } else if (error instanceof ApiError && error.status < 500 && error.problem?.detail) {

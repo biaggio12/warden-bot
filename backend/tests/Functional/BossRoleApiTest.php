@@ -6,6 +6,7 @@ use App\Entity\Boss;
 use App\Entity\BossRole;
 use App\Entity\BossRoleBan;
 use App\Entity\BossSpawn;
+use App\Entity\BossViewRole;
 use App\Entity\LootRequest;
 use App\Entity\User;
 use App\Message\BossRoleChangedEvent;
@@ -34,6 +35,7 @@ final class BossRoleApiTest extends ApiTestCase
     /** @var array<string, list<string>> roles of the server's members */
     private array $members = [self::BOT => [self::BOT_ROLE], self::ANNA => [self::ROLE], self::BOB => []];
     private int $changeStatus = 204;
+    private bool $discordDown = false;
 
     protected function setUp(): void
     {
@@ -61,6 +63,82 @@ final class BossRoleApiTest extends ApiTestCase
         self::assertSame([], $put(null)['assignments']);
         $put(self::ROLE, $this->tokenFor($this->createUser('other@example.com', self::BOB)));
         self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testAnAdminChoosesWhoSeesTheBossesOnTheWebsite(): void
+    {
+        $put = fn (array $roles, ?string $token = null): array => $this->requestJson('PUT', '/api/v1/admin/boss-roles/view', ['guild_id' => self::GUILD, 'role_ids' => $roles], $token ?? $this->admin);
+        $chosen = static fn (array $state): array => array_column($state['view_roles'], 'role_id');
+
+        self::assertSame([self::ROLE, self::TOP_ROLE], $chosen($put([self::TOP_ROLE, self::ROLE, self::ROLE])), 'several, also above the bot');
+        $put(['700000000000000099']);
+        self::assertResponseStatusCodeSame(422, 'unknown');
+        $put(['x']);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame([self::TOP_ROLE], $chosen($put([self::TOP_ROLE])));
+        self::assertSame([], $chosen($put([])));
+        $put([self::ROLE], $this->tokenFor($this->createUser('other@example.com', self::BOB)));
+        self::assertResponseStatusCodeSame(403);
+
+        // One deleted on Discord since stays until it is taken off.
+        $this->em->persist(new BossViewRole(self::GUILD, '700000000000000098'));
+        $this->em->flush();
+        self::assertSame([self::ROLE, '700000000000000098'], $chosen($put(['700000000000000098', self::ROLE])));
+
+        $actions = $this->requestJson('GET', '/api/v1/admin/actions', token: $this->admin)['actions'];
+        self::assertSame(['set_boss_view_roles', 'Alpha', 'deleted role, Boss Monza'], [$actions[0]['action'], $actions[0]['player'], $actions[0]['details']]);
+    }
+
+    public function testOnlyPlayersWithAChosenRoleSeeTheBosses(): void
+    {
+        $anna = $this->tokenFor($this->createUser('anna@example.com', self::ANNA));
+        $bob = $this->tokenFor($this->createUser('bob@example.com', self::BOB));
+        $nobody = $this->tokenFor($this->createUser('nobody@example.com'));
+        $look = function (string $token, int $status): void {
+            foreach (['', '/history', '/reporters', '/stats'] as $path) {
+                $data = $this->requestJson('GET', "/api/v1/boss-spawns$path", token: $token);
+                self::assertResponseStatusCodeSame($status, $path);
+                self::assertSame(403 === $status ? 'boss_role_required' : null, $data['code'] ?? null);
+            }
+        };
+
+        $look($this->admin, 200);
+        $look($anna, 403); // no role chosen yet
+
+        $this->em->persist(new BossViewRole(self::GUILD, self::TOP_ROLE));
+        $this->em->persist(new BossViewRole(self::GUILD, self::ROLE));
+        $this->em->flush();
+        $look($anna, 200);
+        $look($bob, 403);
+        $look($nobody, 403);
+
+        $this->discordDown = true;
+        $look($this->tokenFor($this->createUser('carl@example.com', '300000000000000003')), 503);
+    }
+
+    public function testPlayersWithoutTheRoleStillReportButNotTwice(): void
+    {
+        $this->em->persist(new BossViewRole(self::GUILD, self::ROLE));
+        $this->em->flush();
+        $boss = $this->em->getRepository(Boss::class)->findOneBy(['name' => 'Ferumbras'])->getId();
+        $bob = $this->tokenFor($this->createUser('bob@example.com', self::BOB));
+        $anna = $this->tokenFor($this->createUser('anna@example.com', self::ANNA));
+        $report = fn (string $token, string $world = 'Monza', array $headers = []): array => $this->requestJson('POST', '/api/v1/boss-spawns', ['boss_id' => $boss, 'server_name' => $world], $token, $headers);
+
+        $report($bob);
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame('already_reported', $report($bob)['code']);
+        self::assertResponseStatusCodeSame(409);
+        $report($bob, 'Secura');
+        self::assertResponseStatusCodeSame(201, 'another world');
+        $report($anna);
+        self::assertResponseStatusCodeSame(201, 'sees it, so the website asked first');
+
+        // Tagging the role on Discord: the bot checks for the player, who needs no role.
+        $asBob = ['X-Discord-User-Id' => self::BOB];
+        self::assertCount(2, $this->requestJson('GET', '/api/v1/boss-spawns?server_name=Monza', null, self::BOT_TOKEN, $asBob)['boss_spawns']);
+        $report(self::BOT_TOKEN, 'Monza', $asBob);
+        self::assertResponseStatusCodeSame(201);
     }
 
     public function testTakesTheRoleUntilEveryScreenshotIsThere(): void
@@ -131,7 +209,36 @@ final class BossRoleApiTest extends ApiTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
-    public function testOnlyAdminsDecide(): void
+    public function testModeratorsManageTheRolesAndTheMissingLootToo(): void
+    {
+        $id = $this->loot('-3 days');
+        $open = $this->loot('-25 hours');
+        $moderator = $this->createUser('mod@example.com', '300000000000000007');
+        $moderator->setModerator(true);
+        $token = $this->tokenFor($moderator);
+        $send = function (string $method, string $path, ?array $body = null) use ($token): array {
+            $data = $this->requestJson($method, "/api/v1/$path", $body, $token);
+            self::assertResponseIsSuccessful($path);
+
+            return $data;
+        };
+
+        $send('PUT', 'admin/boss-roles', ['guild_id' => self::GUILD, 'server_name' => 'Monza', 'role_id' => self::ROLE]);
+        $send('PUT', 'admin/boss-roles/view', ['guild_id' => self::GUILD, 'role_ids' => [self::ROLE]]);
+        $send('GET', 'admin/alert-channels');
+        $send('POST', "admin/missing-loot/$id/players/".self::ANNA.'/take-role');
+        self::assertSame([], $this->members[self::ANNA]);
+        $send('POST', 'admin/missing-loot/taken-roles/'.self::GUILD.'/Monza/'.self::ANNA.'/give-back');
+        $send('POST', "admin/missing-loot/$id/players/".self::BOB.'/excuse');
+
+        // [Remind]: the bot asks again whether they may.
+        $send('POST', "boss-spawns/$open/loot/remind");
+        self::assertContains(self::BOB, $this->bot($open, 'remind', ['discord_user_id' => '300000000000000007'])['notify']);
+        $this->bot($open, 'remind', ['discord_user_id' => self::BOB]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testOnlyStaffDecides(): void
     {
         $id = $this->loot('-3 days');
         $player = $this->tokenFor($this->createUser('other@example.com', self::BOB));
@@ -253,6 +360,9 @@ final class BossRoleApiTest extends ApiTestCase
             }
 
             return new MockResponse('', ['http_code' => $this->changeStatus]);
+        }
+        if ($this->discordDown) {
+            return new MockResponse('', ['http_code' => 500]);
         }
         if (1 === preg_match('#^guilds/\d+/members/(\d+)$#', $path, $m)) {
             return isset($this->members[$m[1]]) ? new JsonMockResponse(['roles' => $this->members[$m[1]]]) : new JsonMockResponse([], ['http_code' => 404]);

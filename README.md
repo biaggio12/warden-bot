@@ -51,7 +51,7 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
 - **Historia:** zakładka *History* pokazuje wszystkie zgłoszenia od najnowszych, z filtrem świata
   i potwora (`GET /warden-spawns/history`, stronicowane po 30).
 
-- **Bossy Nemesis:** zakładka *Report → Nemesis* i komenda `/nemesis boss [location] [info]` zgłaszają bossa z klasy
+- **Bossy Nemesis:** zakładka *Report → Nemesis* zgłasza bossa z klasy
   Nemesis (94 bossy z `backend/data/nemesis.json`, bez questowych). Zgłoszeniem jest też oznaczenie roli bossa
   (`@Dracola`) na kanale Nemesis przez gracza z połączonym kontem. Każdy boss ma w tym pliku swoje miejsca (`spots`), więc lokalizacji nie
   trzeba podawać; gdy miejsc jest kilka, strona i bot pytają o wybór. Alert idzie na osobny kanał `#nemesis-<świat>`
@@ -70,6 +70,11 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   ci, których nie było na liście. DM wysyła dopiero przypomnienie; gdy nie dojdzie, bot pinguje gracza jeszcze raz na kanale. `/loot` pokazuje zgłaszającemu, kogo brakuje, i pozwala przypomnieć (raz na osobę)
   oraz dodać lub usunąć graczy (do 50). Tę samą listę widzą w historii bossów na stronie zgłaszający i admini; mają tam też przycisk `Remind`. W zakładce *Players* admini mają sekcję „Missing loot screenshots”: kto po 24 godzinach od prośby nadal nie dodał screena (ostatnie 7 dni) i jak często się to zdarza (ostatnie 30 dni).
   Obok `[Add screenshot]` są `[No loot]` i `[I wasn't there]`: taki gracz nie jest liczony jako brakujący. Kto nie odpowie w 24 godziny, dostaje DM z przypomnieniem automatycznie.
+- **Kto widzi bossy na stronie:** aktywne bossy, historię i statystyki Nemesis widzą tylko gracze z jedną z rang wybranych w *Players → „Who sees Nemesis bosses”*
+  (admin wybiera je z listy rang serwera, może dodać kilka; wystarczy jedna i działa dla wszystkich światów) oraz admini i moderatorzy. Dopóki żadnej nie wybrano, widzi je tylko
+  obsługa. Zgłaszać może każdy z połączonym Discordem; bez rangi nie można jednak zgłosić bossa, który jest już aktywny na tym świecie. Zmiana rangi na Discordzie działa po około minucie.
+- **Moderatorzy:** mają cały panel *Players*, z takimi samymi opcjami jak admini (także kanały, rangi, usuwanie kont i nadawanie rangi moderatora). Nie mogą tylko zmieniać kont adminów
+  i innych moderatorów. Komendy i wiadomości na Discordzie dla adminów (`/maintenance`, cudze prośby w `/loot`, codzienny DM) dalej zależą od `ADMIN_DISCORD_IDS`.
 - **Rangi do bossów:** w *Players → „Discord boss roles”* admin wybiera dla każdego serwera i świata rangę, która otwiera kanały z bossami. Gdy po 48 godzinach
   brakuje screena, admin może ją zabrać (`Take role`) albo odpuścić (`Excuse`); bot sam nikomu jej nie zabiera. Gracz dostaje DM i odzyskuje rangę automatycznie po
   dodaniu wszystkich zaległych screenów z tego świata (także po terminie), albo gdy admin kliknie `Give back`. Wszystko trafia do *Admin history*. Bot potrzebuje uprawnienia
