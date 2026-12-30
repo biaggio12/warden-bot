@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
 import { endpoints } from '../api/endpoints';
 import type { BossSpawn } from '../api/types';
 import { ToastProvider } from '../components/Toast';
@@ -132,5 +133,18 @@ describe('NemesisPage', () => {
 
     expect(mocked.killBoss).toHaveBeenCalledWith('s1');
     await waitFor(() => expect(screen.getByText('No active boss reports.')).toBeInTheDocument());
+  });
+
+  it('lets a player without the role report, but shows no bosses', async () => {
+    const user = userEvent.setup();
+    mocked.activeBosses.mockRejectedValue(new ApiError(403, { code: 'boss_role_required' }));
+    mocked.reportBoss.mockResolvedValue(active());
+    renderPage();
+    expect(await screen.findByText('You need a Nemesis role to see this')).toBeInTheDocument();
+    expect(screen.queryByText('No active boss reports.')).not.toBeInTheDocument();
+
+    await pickBoss(user);
+    await user.click(screen.getByRole('button', { name: 'Report' }));
+    expect(await screen.findByText('Ferumbras reported.')).toBeInTheDocument();
   });
 });

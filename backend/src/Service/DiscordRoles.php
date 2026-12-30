@@ -74,6 +74,20 @@ final readonly class DiscordRoles
         return 404 === $response->getStatusCode() ? null : \in_array($roleId, $response->toArray()['roles'], true);
     }
 
+    /**
+     * The ids of the player's roles; none when they, or the bot, are not on the server.
+     *
+     * @return list<string>
+     *
+     * @throws ExceptionInterface
+     */
+    public function rolesOf(string $guildId, string $discordUserId): array
+    {
+        $response = $this->request('GET', "guilds/$guildId/members/$discordUserId");
+
+        return \in_array($response->getStatusCode(), [403, 404], true) ? [] : array_map(strval(...), $response->toArray()['roles']);
+    }
+
     public function take(string $guildId, string $discordUserId, string $roleId): bool
     {
         return $this->change('DELETE', $guildId, $discordUserId, $roleId, 'Loot screenshot missing') < 300;

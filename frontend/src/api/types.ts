@@ -81,7 +81,7 @@ export interface Player {
   discord_linked: boolean;
   /** Admin accounts (and your own) cannot be blocked, unlinked or deleted. */
   is_admin: boolean;
-  /** Moderators see the Players tab; only admins change their accounts. */
+  /** Moderators use the whole Players tab; only admins change their accounts. */
   is_moderator: boolean;
   /** Cannot log in, report or be pinged. */
   blocked: boolean;
@@ -143,6 +143,7 @@ export interface AdminActionEntry {
     | 'grant_moderator'
     | 'revoke_moderator'
     | 'set_boss_role'
+    | 'set_boss_view_roles'
     | 'take_boss_role'
     | 'return_boss_role'
     | 'excuse_loot'
@@ -309,6 +310,8 @@ export interface BossRoleSettings {
   /** `assignable`: the bot may give and take the role. */
   servers: { id: string; name: string; can_manage: boolean; roles: { id: string; name: string; assignable: boolean }[] }[];
   assignments: { guild_id: string; server_name: string; role_id: string }[];
+  /** The roles whose members see the bosses on the website; any one of them is enough. */
+  view_roles: { guild_id: string; role_id: string }[];
 }
 
 /** A duel as the staff see it (Players tab): real names, both scores. */

@@ -13,6 +13,7 @@ const settings: BossRoleSettings = {
   worlds: ['Antica', 'Monza'],
   servers: [{ id: 'g1', name: 'Guild', can_manage: true, roles: [{ id: 'r2', name: 'Leader', assignable: false }, { id: 'r1', name: 'Boss Monza', assignable: true }] }],
   assignments: [{ guild_id: 'g1', server_name: 'Monza', role_id: 'r1' }],
+  view_roles: [],
 };
 const show = () =>
   render(

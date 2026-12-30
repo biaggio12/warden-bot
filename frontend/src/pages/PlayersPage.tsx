@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { endpoints } from '../api/endpoints';
 import type { AlertKind, AdminActionEntry, Player, PlayerReports } from '../api/types';
 import AlertChannelsSection from '../components/AlertChannelsSection';
+import BossAccessSection from '../components/BossAccessSection';
 import BossRolesSection from '../components/BossRolesSection';
 import BotMaintenanceSection from '../components/BotMaintenanceSection';
 import DeadClicksSection from '../components/DeadClicksSection';
@@ -27,14 +28,14 @@ function matches(player: Player, query: string): boolean {
 
 /**
  * Admins and moderators: every registered account, newest first, with what it has done so
- * far, and the tools to manage it. Moderators get no admin-only actions and leave staff
- * accounts alone (the backend enforces the same).
+ * far, and the tools to manage it. Moderators get everything but leave staff accounts alone
+ * (the backend enforces the same).
  */
 export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) {
   const players = useAsync(endpoints.players, []);
   const history = useAsync(endpoints.admin.actions, []);
   const flags = useAsync(endpoints.admin.flags, []);
-  const missingLoot = useAsync(() => (isAdmin ? endpoints.admin.missingLoot() : Promise.resolve(null)), [isAdmin]);
+  const missingLoot = useAsync(endpoints.admin.missingLoot, []);
   const latePlayers = new Set(missingLoot.data?.reports.flatMap((r) => r.loot.players.filter((p) => p.status === 'WAITING').map((p) => p.discord_user_id))).size;
   const [query, setQuery] = useState('');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
@@ -137,53 +138,45 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
         </CollapsibleSection>
       )}
 
-      {isAdmin && (
-        <CollapsibleSection id="missing-loot" title="Missing loot screenshots" summary={latePlayers ? plural(latePlayers, 'player') : undefined}>
-          {missingLoot.error && <p className="panel p-4 text-hp">{missingLoot.error.message}</p>}
-          {missingLoot.data && <MissingLootSection
-              state={missingLoot.data}
-              onChange={(state) => {
-                missingLoot.setData(state);
-                history.reload();
-              }}
-            />}
-        </CollapsibleSection>
-      )}
-
-      {isAdmin && (
-        <CollapsibleSection id="alert-channels" title="Discord alert channels">
-          <AlertChannelsSection onChange={history.reload} />
-        </CollapsibleSection>
-      )}
-
-      {isAdmin && (
-        <CollapsibleSection id="nemesis-channels" title="Discord Nemesis channels">
-          <AlertChannelsSection kind="boss" onChange={history.reload} />
-        </CollapsibleSection>
-      )}
-
-      {isAdmin && (
-        <CollapsibleSection id="loot-channels" title="Discord loot channels">
-          <AlertChannelsSection kind="loot" onChange={history.reload} />
-        </CollapsibleSection>
-      )}
-
-      {isAdmin && (
-        <CollapsibleSection id="boss-roles" title="Discord boss roles">
-          <BossRolesSection
-            onChange={() => {
-              missingLoot.reload();
+      <CollapsibleSection id="missing-loot" title="Missing loot screenshots" summary={latePlayers ? plural(latePlayers, 'player') : undefined}>
+        {missingLoot.error && <p className="panel p-4 text-hp">{missingLoot.error.message}</p>}
+        {missingLoot.data && <MissingLootSection
+            state={missingLoot.data}
+            onChange={(state) => {
+              missingLoot.setData(state);
               history.reload();
             }}
-          />
-        </CollapsibleSection>
-      )}
+          />}
+      </CollapsibleSection>
 
-      {isAdmin && (
-        <CollapsibleSection id="bot-maintenance" title="Bot maintenance notice">
-          <BotMaintenanceSection onPosted={history.reload} />
-        </CollapsibleSection>
-      )}
+      <CollapsibleSection id="alert-channels" title="Discord alert channels">
+        <AlertChannelsSection onChange={history.reload} />
+      </CollapsibleSection>
+
+      <CollapsibleSection id="nemesis-channels" title="Discord Nemesis channels">
+        <AlertChannelsSection kind="boss" onChange={history.reload} />
+      </CollapsibleSection>
+
+      <CollapsibleSection id="loot-channels" title="Discord loot channels">
+        <AlertChannelsSection kind="loot" onChange={history.reload} />
+      </CollapsibleSection>
+
+      <CollapsibleSection id="boss-access" title="Who sees Nemesis bosses">
+        <BossAccessSection onChange={history.reload} />
+      </CollapsibleSection>
+
+      <CollapsibleSection id="boss-roles" title="Discord boss roles">
+        <BossRolesSection
+          onChange={() => {
+            missingLoot.reload();
+            history.reload();
+          }}
+        />
+      </CollapsibleSection>
+
+      <CollapsibleSection id="bot-maintenance" title="Bot maintenance notice">
+        <BotMaintenanceSection onPosted={history.reload} />
+      </CollapsibleSection>
 
       <CollapsibleSection id="duel-review" title="Duels">
         <DuelReviewSection players={nicks} />
@@ -258,6 +251,7 @@ const ACTION_LABELS: Record<AdminActionEntry['action'], string> = {
   set_alert_channel: 'chose an alert channel on',
   reset_alert_channel: 'went back to the named alert channel on',
   set_boss_role: 'chose a boss role on',
+  set_boss_view_roles: 'chose who sees the bosses on the website, on',
   take_boss_role: 'took the boss role of',
   return_boss_role: 'gave the boss role back to',
   excuse_loot: 'excused the missing loot screenshot of',
@@ -570,7 +564,7 @@ function ReportsPanel({ id, player, onChange }: { id: string; player: Player; on
 
 /**
  * What staff may change. Admins: characters of anyone; the account actions for players who
- * are not admins. Moderators: characters and block / unblock of players who are not staff.
+ * are not admins. Moderators: the same, but only for players who are not staff.
  */
 function ManagePanel({ id, player, isAdmin, onChange, onDeleted }: RowProps & { id: string }) {
   const toast = useToast();
@@ -699,35 +693,34 @@ function ManagePanel({ id, player, isAdmin, onChange, onDeleted }: RowProps & { 
               </button>
             )}
             <p className="text-xs text-muted">Blocked: no login, no reports, no pings. Can be undone.</p>
-            {isAdmin &&
-              (player.is_moderator ? (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() =>
-                    window.confirm(`Remove the moderator rank of ${name}?`) &&
-                    run(() => endpoints.admin.revokeModerator(player.id), `${name} is no longer a moderator.`)
-                  }
-                >
-                  Remove moderator
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy || player.blocked}
-                  title={player.blocked ? 'Unblock first' : undefined}
-                  onClick={() =>
-                    window.confirm(
-                      `Make ${name} a moderator? They get the Players tab: report stats, deleting reports, blocking players and managing characters.`,
-                    ) && run(() => endpoints.admin.grantModerator(player.id), `${name} is now a moderator.`)
-                  }
-                >
-                  Make moderator
-                </button>
-              ))}
-            {isAdmin && player.discord_linked && (
+            {player.is_moderator ? (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  window.confirm(`Remove the moderator rank of ${name}?`) &&
+                  run(() => endpoints.admin.revokeModerator(player.id), `${name} is no longer a moderator.`)
+                }
+              >
+                Remove moderator
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || player.blocked}
+                title={player.blocked ? 'Unblock first' : undefined}
+                onClick={() =>
+                  window.confirm(
+                    `Make ${name} a moderator? They get the whole Players tab: every setting, and all actions on players who are not staff, also deleting accounts.`,
+                  ) && run(() => endpoints.admin.grantModerator(player.id), `${name} is now a moderator.`)
+                }
+              >
+                Make moderator
+              </button>
+            )}
+            {player.discord_linked && (
               <button
                 type="button"
                 className="btn"
@@ -738,7 +731,7 @@ function ManagePanel({ id, player, isAdmin, onChange, onDeleted }: RowProps & { 
                 Unlink Discord
               </button>
             )}
-            {isAdmin && player.email && (
+            {player.email && (
               <button type="button" className="btn" disabled={busy} onClick={resetPassword}>
                 Reset password
               </button>
@@ -752,7 +745,7 @@ function ManagePanel({ id, player, isAdmin, onChange, onDeleted }: RowProps & { 
                 <p className="text-muted">They can change it in the Characters tab.</p>
               </div>
             )}
-            {!isAdmin ? null : confirmDelete ? (
+            {confirmDelete ? (
               <div className="space-y-2 border-3 border-hp p-3">
                 <p className="text-sm">
                   Delete <strong>{name}</strong> with their characters and bestiary? Their reports stay in the stats. This cannot be undone.

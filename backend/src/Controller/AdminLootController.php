@@ -24,7 +24,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 /**
- * Admins: who has still not added the loot screenshot they were asked for, and what to do
+ * Staff: who has still not added the loot screenshot they were asked for, and what to do
  * about it: excuse them, or take their boss role until they add it. Each action answers
  * with the whole list again.
  */
@@ -52,14 +52,14 @@ final class AdminLootController extends AbstractController
     #[Route('', name: 'api_admin_missing_loot', methods: ['GET'])]
     public function list(#[CurrentUser] User $admin): JsonResponse
     {
-        return $this->notAdmin($admin) ?? $this->state();
+        return $this->notStaff($admin) ?? $this->state();
     }
 
     /** They had a reason: no longer missing, and not counted. */
     #[Route('/{id}/players/{player<\d{5,32}>}/excuse', name: 'api_admin_missing_loot_excuse', methods: ['POST'])]
     public function excuse(string $id, string $player, #[CurrentUser] User $admin, BossSpawnRepository $spawns): JsonResponse
     {
-        if ($denied = $this->notAdmin($admin)) {
+        if ($denied = $this->notStaff($admin)) {
             return $denied;
         }
         $request = $this->request($id, $spawns);
@@ -83,14 +83,14 @@ final class AdminLootController extends AbstractController
     #[Route('/{id}/players/{player<\d{5,32}>}/take-role', name: 'api_admin_missing_loot_take_role', methods: ['POST'])]
     public function takeRole(string $id, string $player, #[CurrentUser] User $admin, BossSpawnRepository $spawns): JsonResponse
     {
-        return $this->notAdmin($admin) ?? $this->keeper->take($this->request($id, $spawns), $player, $admin) ?? $this->state();
+        return $this->notStaff($admin) ?? $this->keeper->take($this->request($id, $spawns), $player, $admin) ?? $this->state();
     }
 
     /** Excuses everything the player owes on that world, which brings the role back. */
     #[Route('/taken-roles/{guildId<\d{17,20}>}/{world}/{player<\d{5,32}>}/give-back', name: 'api_admin_missing_loot_give_back', methods: ['POST'])]
     public function giveBack(string $guildId, string $world, string $player, #[CurrentUser] User $admin): JsonResponse
     {
-        if ($denied = $this->notAdmin($admin)) {
+        if ($denied = $this->notStaff($admin)) {
             return $denied;
         }
         $ban = $this->bans->of($guildId, $world, $player);
@@ -154,8 +154,8 @@ final class AdminLootController extends AbstractController
         return \sprintf('%s on %s', $request->getSpawn()->getBoss()->getName(), $request->getSpawn()->getServerName());
     }
 
-    private function notAdmin(User $user): ?JsonResponse
+    private function notStaff(User $user): ?JsonResponse
     {
-        return $this->admins->isAdmin($user) ? null : Problem::response(403, 'Admins only.');
+        return $this->admins->isStaff($user) ? null : Problem::response(403, 'Admins and moderators only.');
     }
 }

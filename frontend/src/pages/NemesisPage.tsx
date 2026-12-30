@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError } from '../api/client';
+import { ApiError, needsBossRole } from '../api/client';
 import { endpoints } from '../api/endpoints';
 import type { Boss, BossSpawn } from '../api/types';
+import BossRoleNeeded from '../components/BossRoleNeeded';
 import DiscordLinkSteps from '../components/DiscordLinkSteps';
 import { XIcon } from '../components/Icons';
 import MonsterCombobox from '../components/MonsterCombobox';
@@ -37,6 +38,9 @@ export default function NemesisPage() {
   const [choosing, setChoosing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formKey, setFormKey] = useState(0);
+
+  /** The player may report, but not see what others reported. */
+  const locked = needsBossRole(spawns.error);
 
   useEffect(() => {
     const interval = setInterval(spawns.reload, 30_000);
@@ -187,7 +191,19 @@ export default function NemesisPage() {
           )}
         </form>
 
-        <ActiveBosses server={server} spawns={spawns.data ?? []} onClosed={(id) => spawns.setData((list) => list?.filter((s) => s.id !== id) ?? list)} />
+        {locked ? (
+          <aside className="lg:sticky lg:top-24">
+            <h2 className="mb-4">Bosses on {server}</h2>
+            <BossRoleNeeded />
+          </aside>
+        ) : (
+          <ActiveBosses
+            server={server}
+            spawns={spawns.data ?? []}
+            error={spawns.data ? null : spawns.error}
+            onClosed={(id) => spawns.setData((list) => list?.filter((s) => s.id !== id) ?? list)}
+          />
+        )}
       </div>
     </>
   );
@@ -227,7 +243,7 @@ function SpotDialog({ boss, onPick, onClose }: { boss: Boss; onPick: (spot: stri
   );
 }
 
-function ActiveBosses({ server, spawns, onClosed }: { server: string; spawns: BossSpawn[]; onClosed: (id: string) => void }) {
+function ActiveBosses({ server, spawns, error, onClosed }: { server: string; spawns: BossSpawn[]; error: Error | null; onClosed: (id: string) => void }) {
   const toast = useToast();
   const [now, setNow] = useState(Date.now);
   // Closing a report closes it for everyone, so it takes a second click.
@@ -257,7 +273,9 @@ function ActiveBosses({ server, spawns, onClosed }: { server: string; spawns: Bo
   return (
     <aside className="lg:sticky lg:top-24">
       <h2 className="mb-4">Bosses on {server || 'your world'}</h2>
-      {visible.length === 0 ? (
+      {error ? (
+        <p className="panel p-4 text-hp">{error.message}</p>
+      ) : visible.length === 0 ? (
         <p className="border-3 border-dashed border-rule px-4 py-6 text-sm text-muted">No active boss reports.</p>
       ) : (
         <ul className="space-y-4">

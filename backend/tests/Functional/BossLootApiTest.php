@@ -159,7 +159,11 @@ final class BossLootApiTest extends ApiTestCase
     {
         $id = $this->deadBoss();
         $this->ask($id);
-        $history = fn (User $viewer): array => $this->requestJson('GET', '/api/v1/boss-spawns/history', token: $this->tokenFor($viewer))['boss_spawns'][0];
+        $history = function (User $viewer): array {
+            $viewer->setModerator(true); // sees the bosses, but is no admin
+
+            return $this->requestJson('GET', '/api/v1/boss-spawns/history', token: $this->tokenFor($viewer))['boss_spawns'][0];
+        };
 
         $own = $history($this->em->find(User::class, $this->reporter->getId()))['loot'];
         self::assertCount(2, $own['players']);

@@ -61,7 +61,7 @@ describe('PlayersPage', () => {
     expect(screen.getByText('412 in bestiary')).toBeInTheDocument();
   });
 
-  it('counts the players late with a loot screenshot, for admins only', async () => {
+  it('counts the players late with a loot screenshot, for moderators too', async () => {
     vi.mocked(endpoints.players).mockResolvedValue(players);
     const player = { name: 'Anna', status: 'WAITING' as const, dm_failed: false, reminded: false, message_url: null };
     const late = (id: string) => ({
@@ -73,11 +73,8 @@ describe('PlayersPage', () => {
     expect(await screen.findByText('1 player')).toBeInTheDocument();
     unmount();
 
-    vi.mocked(endpoints.admin.missingLoot).mockClear();
     renderPage(false);
-    await screen.findByText('lukasz@example.com');
-    expect(endpoints.admin.missingLoot).not.toHaveBeenCalled();
-    expect(screen.queryByText('Missing loot screenshots')).not.toBeInTheDocument();
+    expect(await screen.findByText('1 player')).toBeInTheDocument();
   });
 
   it('filters by e-mail, Discord name or character', async () => {
@@ -386,7 +383,7 @@ describe('PlayersPage', () => {
     expect(screen.getByRole('button', { name: 'Remove moderator' })).toBeInTheDocument();
   });
 
-  it('gives a moderator only the moderator tools, and none on staff accounts', async () => {
+  it('gives a moderator every tool, but none on staff accounts', async () => {
     const moderator: Player = { ...players[0]!, id: 3, email: 'mod@example.com', is_moderator: true };
     vi.mocked(endpoints.players).mockResolvedValue([...players, moderator]);
     renderPage(false);
@@ -394,10 +391,13 @@ describe('PlayersPage', () => {
     const manage = await screen.findAllByRole('button', { name: 'Manage' });
     await userEvent.click(manage[0]!);
     expect(screen.getByRole('button', { name: 'Block' })).toBeInTheDocument();
-    for (const adminOnly of ['Make moderator', 'Unlink Discord', 'Reset password', 'Delete account']) {
-      expect(screen.queryByRole('button', { name: adminOnly })).not.toBeInTheDocument();
+    for (const tool of ['Make moderator', 'Reset password', 'Delete account']) {
+      expect(screen.getByRole('button', { name: tool })).toBeInTheDocument();
     }
     await userEvent.click(manage[0]!);
+    for (const section of ['Missing loot screenshots', 'Discord alert channels', 'Who sees Nemesis bosses', 'Discord boss roles', 'Bot maintenance notice']) {
+      expect(screen.getByText(section)).toBeInTheDocument();
+    }
 
     for (const staff of [manage[1]!, manage[2]!]) {
       await userEvent.click(staff);

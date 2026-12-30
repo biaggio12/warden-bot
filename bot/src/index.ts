@@ -5,7 +5,7 @@ import { ELEMENTS, ELEMENT_EMOJI_NAMES, setElementEmojis } from './monsterStats.
 import { AlertChannels } from './alertChannels.js';
 import { AlertPresence } from './alertPresence.js';
 import { ApiClient } from './api.js';
-import { BossCommand } from './bossCommand.js';
+import { BossButtons } from './bossButtons.js';
 import { BossMentions } from './bossMentions.js';
 import { BossNotifier } from './bossNotifier.js';
 import { loadConfig, type Config } from './config.js';
@@ -16,7 +16,7 @@ import { startHealthServer } from './health.js';
 import { InteractionHandler, commands } from './interactions.js';
 import { LootDesk } from './loot.js';
 import { MaintenanceCommand, buildBackOnlineMessage, buildMaintenanceMessage, noticeFromEvent } from './maintenance.js';
-import { MonsterCatalog } from './monsterCatalog.js';
+import { CachedList, MonsterCatalog } from './monsterCatalog.js';
 import { Notifier } from './notifier.js';
 import { Watchdog } from './watchdog.js';
 
@@ -82,10 +82,10 @@ async function main(): Promise<void> {
   let loot: LootDesk | null = null;
   if (client) {
     const maintenance = new MaintenanceCommand(config.adminDiscordIds, (message) => notifier.broadcast(message, 'maintenance'));
-    const bossCommand = new BossCommand(api, catalog, bossChannels, bossPresence);
-    const bossMentions = new BossMentions(api, catalog, bossCommand.bosses, bossChannels, config.frontendUrl);
+    const bossButtons = new BossButtons(api, bossPresence);
+    const bossMentions = new BossMentions(api, catalog, new CachedList(() => api.getBosses(), 'bosses'), bossChannels, config.frontendUrl);
     loot = new LootDesk(client, api, new AlertChannels(() => api.getLootChannels(), config.lootChannelPrefix));
-    const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance, bossCommand, loot);
+    const interactions = new InteractionHandler(api, catalog, config.frontendUrl, config.channelPrefix, presence, channels, maintenance, bossButtons, loot);
     if (config.adminDiscordIds.length === 0) {
       console.warn('[maintenance] ADMIN_DISCORD_IDS is empty: nobody can use /maintenance');
     }

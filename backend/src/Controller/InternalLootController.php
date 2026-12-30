@@ -178,7 +178,7 @@ final class InternalLootController extends AbstractController
         });
     }
 
-    /** The reporter, or an admin for them. */
+    /** The reporter, or staff for them (moderators from the website). */
     #[Route('/{id}/remind', name: 'api_internal_loot_remind', methods: ['POST'])]
     public function remind(string $id, #[MapRequestPayload] LootActorRequest $payload): JsonResponse
     {
@@ -186,7 +186,10 @@ final class InternalLootController extends AbstractController
 
         $by = (string) $payload->discordUserId;
 
-        return ($this->mayRemindForOthers($by) ? null : $this->notReporter($spawn, $by))
+        $user = $this->users->findOneByDiscordUserId($by);
+        $isModerator = null !== $user && $this->admins->isModerator($user) && !$user->isBlocked();
+
+        return ($isModerator || $this->mayRemindForOthers($by) ? null : $this->notReporter($spawn, $by))
             ?? $this->change($spawn, static fn (LootRequest $request): array => ['notify' => $request->remind()]);
     }
 

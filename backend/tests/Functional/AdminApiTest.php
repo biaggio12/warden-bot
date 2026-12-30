@@ -449,7 +449,7 @@ final class AdminApiTest extends ApiTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
-    public function testModeratorsUseThePlayersTabButNotTheAdminOnlyActions(): void
+    public function testModeratorsMayDoEverythingExceptToStaffAccounts(): void
     {
         $admin = $this->createUser('admin@example.com', self::ADMIN_DISCORD_ID);
         $moderator = $this->createUser('mod@example.com', '222222222222222222');
@@ -479,16 +479,25 @@ final class AdminApiTest extends ApiTestCase
         $this->requestJson('DELETE', '/api/v1/admin/reports/'.$spawn->getId()->toRfc4122(), null, $token);
         self::assertResponseIsSuccessful();
 
-        // Admin-only actions.
-        foreach ([['POST', $on($player, '/unlink-discord')], ['POST', $on($player, '/reset-password')], ['DELETE', $on($player)], ['POST', $on($player, '/moderator')]] as [$method, $uri]) {
-            $data = $this->requestJson($method, $uri, null, $token);
-            self::assertResponseStatusCodeSame(403, "$method $uri");
-            self::assertSame('Admins only.', $data['detail']);
-        }
+        $player->linkDiscord('333333333333333333');
+        $this->em->flush();
+        self::assertFalse($this->requestJson('POST', $on($player, '/unlink-discord'), null, $token)['discord_linked']);
+        self::assertNotEmpty($this->requestJson('POST', $on($player, '/reset-password'), null, $token)['password']);
+        self::assertTrue($this->requestJson('POST', $on($player, '/moderator'), null, $token)['is_moderator']);
+        $this->requestJson('DELETE', $on($player), null, $token);
+        self::assertResponseStatusCodeSame(403, 'staff now');
+        $gone = $this->createUser('gone@example.com');
+        $this->requestJson('DELETE', $on($gone), null, $token);
+        self::assertResponseStatusCodeSame(204);
+
         // Staff accounts are out of reach, their own included.
         foreach (['Sneaky Admin' => $admin, 'Sneaky Mod' => $otherModerator, 'Sneaky Self' => $moderator] as $name => $staff) {
             $this->requestJson('POST', $on($staff, '/block'), null, $token);
             self::assertResponseStatusCodeSame(403);
+            foreach ([['POST', '/reset-password'], ['POST', '/unlink-discord'], ['DELETE', '/moderator'], ['DELETE', '']] as [$method, $path]) {
+                $this->requestJson($method, $on($staff, $path), null, $token);
+                self::assertResponseStatusCodeSame(403, "$method $path");
+            }
             $this->requestJson('POST', $on($staff, '/characters'), ['name' => $name, 'server_name' => 'Monza'], $token);
             self::assertResponseStatusCodeSame(403);
         }

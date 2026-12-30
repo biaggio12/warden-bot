@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { needsBossRole } from '../api/client';
 import { endpoints } from '../api/endpoints';
 import type { AlertKind, Boss, HistoryEntry, Monster } from '../api/types';
+import BossRoleNeeded from '../components/BossRoleNeeded';
 import { ChevronIcon } from '../components/Icons';
 import MonsterCombobox from '../components/MonsterCombobox';
 import MonsterImage from '../components/MonsterImage';
@@ -129,7 +131,7 @@ export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   // A filter changed while a page was loading: only the newest request may fill the list.
   const latest = useRef(0);
 
@@ -149,7 +151,7 @@ export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
       setEntries((current) => (before ? [...current, ...page.warden_spawns] : page.warden_spawns));
       setNext(page.next_before);
     } catch (err) {
-      if (request === latest.current) setError((err as Error).message);
+      if (request === latest.current) setError(err as Error);
     } finally {
       if (request === latest.current) setLoading(false);
     }
@@ -167,6 +169,15 @@ export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
   }
 
   const reporterLabel = reporterId === null ? null : (reporters.data ?? []).find((r) => r.id === reporterId)?.name;
+
+  if (needsBossRole(error)) {
+    return (
+      <>
+        <PageHead title="Nemesis history" lead="Every Nemesis boss reported, newest first." />
+        <BossRoleNeeded />
+      </>
+    );
+  }
 
   return (
     <>
@@ -222,7 +233,7 @@ export default function HistoryPage({ kind = 'warden' }: { kind?: AlertKind }) {
 
       {!range && <p className="mb-4 text-sm text-hp">Pick a start date on or before the end date.</p>}
 
-      {error && <p className="panel mb-4 p-4 text-hp">{error}</p>}
+      {error && <p className="panel mb-4 p-4 text-hp">{error.message}</p>}
 
       {!loading && !error && entries.length === 0 ? (
         <p className="border-3 border-dashed border-rule px-4 py-6 text-sm text-muted">
