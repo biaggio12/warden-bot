@@ -38,10 +38,17 @@ class BossSpawn
     #[ORM\Column(length: 500, nullable: true)]
     private ?string $additionalInfo;
 
-    /** null once the reporter's account was deleted. */
+    /** null once the reporter's account was deleted, and for a player without one (see the guest fields). */
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(name: 'reported_by_user_id', nullable: true, onDelete: 'SET NULL')]
     private ?User $reportedBy;
+
+    /** Who reported it on Discord without an account here; linking one takes the report over. */
+    #[ORM\Column(length: 32, nullable: true)]
+    private ?string $guestDiscordUserId;
+
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $guestDiscordName;
 
     /** The only Discord server that gets the alert; null = every server the reporter is on. */
     #[ORM\Column(length: 20, nullable: true)]
@@ -68,16 +75,20 @@ class BossSpawn
         Boss $boss,
         string $serverName,
         ?string $locationDescription,
-        User $reportedBy,
+        ?User $reportedBy,
         \DateTimeImmutable $createdAt = new \DateTimeImmutable(),
         ?string $additionalInfo = null,
         ?string $discordGuildId = null,
+        ?string $guestDiscordUserId = null,
+        ?string $guestDiscordName = null,
     ) {
         $this->id = Uuid::v7();
         $this->boss = $boss;
         $this->serverName = $serverName;
         $this->locationDescription = $locationDescription;
         $this->reportedBy = $reportedBy;
+        $this->guestDiscordUserId = $guestDiscordUserId;
+        $this->guestDiscordName = $guestDiscordName;
         $this->additionalInfo = $additionalInfo;
         $this->discordGuildId = $discordGuildId;
         // The database keeps whole seconds; drop microseconds so the API echoes what is stored.
@@ -120,6 +131,17 @@ class BossSpawn
     public function getReportedBy(): ?User
     {
         return $this->reportedBy;
+    }
+
+    /** The reporter on Discord, with an account here or without. */
+    public function getReporterDiscordUserId(): ?string
+    {
+        return $this->reportedBy?->getDiscordUserId() ?? $this->guestDiscordUserId;
+    }
+
+    public function getGuestDiscordName(): ?string
+    {
+        return $this->guestDiscordName;
     }
 
     public function getDiscordGuildId(): ?string

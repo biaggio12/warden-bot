@@ -171,6 +171,7 @@ final class InternalController extends AbstractController
         UserRepository $users,
         EntityManagerInterface $em,
         ClockInterface $clock,
+        BossSpawnRepository $bossSpawns,
     ): JsonResponse {
         $user = $users->findOneByDiscordLinkCode((string) $payload->code);
         if (null === $user || !$user->isDiscordLinkCodeValid($clock->now())) {
@@ -184,6 +185,7 @@ final class InternalController extends AbstractController
 
         $user->linkDiscord((string) $payload->discordUserId);
         $em->flush();
+        $bossSpawns->takeOverGuestReports($user);
 
         return $this->json(['display_name' => $user->getDisplayName(), 'discord_user_id' => $user->getDiscordUserId()]);
     }

@@ -386,7 +386,7 @@ describe('tagging a boss in a Nemesis channel', () => {
   const message = (role: string, { channel = 'nemesis-monza', bot = false } = {}, choose: (options: any) => Promise<unknown> = async () => undefined) => {
     const reply = { delete: vi.fn(async () => undefined), awaitMessageComponent: vi.fn(choose) };
     return {
-      author: { id: '7', bot },
+      author: { id: '7', displayName: 'Lukasz', bot },
       webhookId: null,
       guildId: 'guild-1',
       inGuild: () => true,
@@ -396,6 +396,7 @@ describe('tagging a boss in a Nemesis channel', () => {
       prompt: reply,
     };
   };
+  const reporter = { id: '7', name: 'Lukasz' };
   const report = { boss_id: 24, server_name: 'Monza', location_description: null, additional_info: null, discord_guild_id: 'guild-1', role_tagged: true };
 
   it('reports it', async () => {
@@ -404,7 +405,7 @@ describe('tagging a boss in a Nemesis channel', () => {
     await handler.handle(message('Throneroom - Dracola') as never);
     await handler.handle(message('Dracola & Tyrn') as never); // which one?
 
-    expect(api.reportBoss.mock.calls).toEqual([['7', report], ['7', report]]);
+    expect(api.reportBoss.mock.calls).toEqual([[reporter, report], [reporter, report]]);
   });
 
   it('ignores other channels, other roles, bots and bosses already reported', async () => {
@@ -429,7 +430,7 @@ describe('tagging a boss in a Nemesis channel', () => {
     await handler.handle(m as never);
 
     expect(stranger.reply).toHaveBeenCalled();
-    expect(api.reportBoss).toHaveBeenCalledWith('7', { ...report, boss_id: 25, location_description: 'Vandura Wyrm Cave' });
+    expect(api.reportBoss).toHaveBeenCalledWith(reporter, { ...report, boss_id: 25, location_description: 'Vandura Wyrm Cave' });
     expect(m.prompt.delete).toHaveBeenCalled();
   });
 
@@ -437,15 +438,15 @@ describe('tagging a boss in a Nemesis channel', () => {
     const { api, handler } = mentions();
     await handler.handle(message('Tyrn', {}, async () => Promise.reject(new Error('time'))) as never);
 
-    expect(api.reportBoss).toHaveBeenCalledWith('7', { ...report, boss_id: 25 });
+    expect(api.reportBoss).toHaveBeenCalledWith(reporter, { ...report, boss_id: 25 });
   });
 
-  it('tells a player without a linked account what to do', async () => {
+  it('tells the player why a report was refused', async () => {
     const { api, handler } = mentions();
-    api.getActiveBosses.mockRejectedValue(new ApiError(401, { code: 'discord_not_linked' }));
+    api.reportBoss.mockRejectedValue(new ApiError(429, { detail: 'You can send at most 5 boss reports in 5 minutes.', code: 'report_limit' }));
     const m = message('Dracola');
     await handler.handle(m as never);
 
-    expect((m.reply.mock.calls[0]![0] as { content: string }).content).toContain('link your Discord account first: http://web');
+    expect((m.reply.mock.calls[0]![0] as { content: string }).content).toContain('at most 5 boss reports');
   });
 });

@@ -130,7 +130,7 @@ final class BossSpawnApiTest extends ApiTestCase
 
         $this->requestJson('POST', "/api/v1/boss-spawns/$id/kill", null, $other);
         self::assertResponseStatusCodeSame(409);
-        self::assertSame([], $this->requestJson('GET', '/api/v1/boss-spawns', null, self::BOT_TOKEN, ['X-Discord-User-Id' => self::DISCORD_ID])['boss_spawns']);
+        self::assertSame([], $this->requestJson('GET', '/api/v1/internal/boss-spawns', null, self::BOT_TOKEN)['boss_spawns']);
     }
 
     public function testExpiresOnlyOverdueReports(): void
@@ -307,6 +307,72 @@ final class BossSpawnApiTest extends ApiTestCase
         $data = $this->requestJson('DELETE', '/api/v1/admin/alert-channels/'.self::GUILD.'/Monza?kind=boss', null, $admin);
         self::assertSame([], $data['assignments']);
         self::assertSame(1, $this->em->getRepository(AlertChannel::class)->count(['kind' => AlertKind::Warden]));
+    }
+
+    public function testAPlayerWithoutAnAccountReportsOnDiscord(): void
+    {
+        $staff = $this->createUser('staff@example.com', '223456789012345678');
+        $staff->setModerator(true);
+        $this->em->flush();
+        $token = $this->tokenFor($staff);
+
+        $data = $this->reportOnDiscord();
+        self::assertResponseStatusCodeSame(201);
+        $guest = ['characters' => [], 'discord_name' => 'Guest'];
+        self::assertSame($guest, $data['reported_by']);
+        $event = $this->events()[0];
+        self::assertInstanceOf(BossSpawnedEvent::class, $event);
+        self::assertSame([self::DISCORD_ID, 'Guest', true], [$event->reportedByDiscordUserId, $event->reportedByName, $event->roleTagged]);
+
+        self::assertSame([$data['id']], array_column($this->requestJson('GET', '/api/v1/internal/boss-spawns?server_name=Monza', null, self::BOT_TOKEN)['boss_spawns'], 'id'));
+        self::assertSame($guest, $this->requestJson('GET', '/api/v1/boss-spawns', null, $token)['boss_spawns'][0]['reported_by']);
+        self::assertSame($guest, $this->requestJson('GET', '/api/v1/boss-spawns/history', null, $token)['boss_spawns'][0]['reported_by']);
+        $stats = $this->requestJson('GET', '/api/v1/boss-spawns/stats', null, $token);
+        self::assertSame([['rank' => 1, 'player' => 'Guest', 'reports' => 1, 'is_you' => false]], $stats['leaderboard']);
+        self::assertSame(['reports' => 0, 'rank' => null, 'reporters' => 1], $stats['you']);
+
+        for ($i = 0; $i < 4; ++$i) {
+            $this->reportOnDiscord();
+            self::assertResponseStatusCodeSame(201);
+        }
+        self::assertSame('report_limit', $this->reportOnDiscord()['code']);
+        self::assertResponseStatusCodeSame(429);
+
+        $this->requestJson('POST', '/api/v1/internal/boss-spawns', [], $token);
+        self::assertResponseStatusCodeSame(403, 'only for the bot');
+    }
+
+    public function testReportsOnDiscordCountForTheLinkedAccount(): void
+    {
+        $user = $this->createUser();
+        $user->issueDiscordLinkCode('ABC123', new \DateTimeImmutable('+5 minutes'));
+        $user->setModerator(true);
+        $this->em->flush();
+        $token = $this->tokenFor($user);
+        $before = $this->reportOnDiscord()['id'];
+
+        $this->requestJson('POST', '/api/v1/internal/discord-links', ['code' => 'ABC123', 'discord_user_id' => self::DISCORD_ID], self::BOT_TOKEN);
+        self::assertResponseIsSuccessful();
+        $after = $this->reportOnDiscord()['id'];
+
+        $history = $this->requestJson('GET', '/api/v1/boss-spawns/history?reporter_id='.$user->getId(), null, $token);
+        self::assertEqualsCanonicalizing([$before, $after], array_column($history['boss_spawns'], 'id'), 'the earlier one is taken over');
+
+        $this->em->find(\App\Entity\User::class, $user->getId())->block(new \DateTimeImmutable());
+        $this->em->flush();
+        self::assertSame('account_blocked', $this->reportOnDiscord()['code']);
+    }
+
+    private function reportOnDiscord(): array
+    {
+        return $this->requestJson('POST', '/api/v1/internal/boss-spawns', [
+            'discord_user_id' => self::DISCORD_ID,
+            'discord_name' => 'Guest',
+            'boss_id' => $this->boss()->getId(),
+            'server_name' => 'monza',
+            'discord_guild_id' => self::GUILD,
+            'role_tagged' => true,
+        ], self::BOT_TOKEN);
     }
 
     /** @param array<string, mixed> $override */

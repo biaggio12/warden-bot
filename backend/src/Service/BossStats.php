@@ -78,7 +78,8 @@ final readonly class BossStats
     }
 
     /**
-     * Every reporter in the period, ranked (ties share a rank).
+     * Every reporter in the period, ranked (ties share a rank); those without an account by
+     * their latest Discord name.
      *
      * @param array{since: string, until: string} $range
      *
@@ -92,9 +93,10 @@ final readonly class BossStats
             'reports' => (int) $r['reports'],
             'is_you' => (int) $r['id'] === $viewerId,
         ], $this->db->fetchAllAssociative(
-            'SELECT u.id, u.email, u.discord_username, COUNT(*) AS reports, RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
-             FROM boss_spawns s JOIN users u ON u.id = s.reported_by_user_id
-             WHERE s.created_at >= :since AND s.created_at < :until GROUP BY u.id ORDER BY reports DESC, u.id',
+            'SELECT u.id, u.email, COALESCE(u.discord_username, (ARRAY_AGG(s.guest_discord_name ORDER BY s.created_at DESC))[1]) AS discord_username, COUNT(*) AS reports, RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
+             FROM boss_spawns s LEFT JOIN users u ON u.id = s.reported_by_user_id
+             WHERE s.created_at >= :since AND s.created_at < :until AND (u.id IS NOT NULL OR s.guest_discord_user_id IS NOT NULL)
+             GROUP BY u.id, s.guest_discord_user_id ORDER BY reports DESC, u.id, s.guest_discord_user_id',
             $range,
         ));
     }

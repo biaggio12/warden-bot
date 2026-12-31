@@ -37,7 +37,7 @@ final readonly class BossSpawnedEvent
             serverName: $spawn->getServerName(),
             location: $spawn->getLocation(),
             additionalInfo: $spawn->getAdditionalInfo(),
-            reportedByDiscordUserId: $spawn->getReportedBy()?->getDiscordUserId(),
+            reportedByDiscordUserId: $spawn->getReporterDiscordUserId(),
             reportedByCharacters: $reportedBy['characters'],
             reportedByName: $reportedBy['discord_name'],
             discordGuildId: $spawn->getDiscordGuildId(),

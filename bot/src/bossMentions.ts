@@ -26,7 +26,8 @@ function pickedSpot(boss: Boss, value: string): string | null {
 }
 
 /**
- * A player who mentions a boss's role (@Dracola) in a Nemesis channel reports that boss.
+ * A player who mentions a boss's role (@Dracola) in a Nemesis channel reports that boss,
+ * with a linked account or without.
  * Discord says which roles a message mentions without the privileged Message Content
  * intent; the rest of its text stays unknown to the bot.
  */
@@ -63,7 +64,7 @@ export class BossMentions {
 
   private async report(message: Message<true>, boss: Boss, world: string): Promise<void> {
     // Talking about a boss that is already reported is not another report.
-    const active = async () => (await this.api.getActiveBosses(message.author.id, world)).some((spawn) => spawn.boss.id === boss.id);
+    const active = async () => (await this.api.getActiveBosses(world)).some((spawn) => spawn.boss.id === boss.id);
     if (await active()) {
       return;
     }
@@ -74,7 +75,7 @@ export class BossMentions {
         return; // someone else reported it meanwhile
       }
     }
-    await this.api.reportBoss(message.author.id, {
+    await this.api.reportBoss({ id: message.author.id, name: message.author.displayName }, {
       boss_id: boss.id,
       server_name: world,
       location_description: location,
@@ -111,9 +112,7 @@ export class BossMentions {
 
   private async explain(message: Message, error: unknown): Promise<void> {
     let content = `⚠️ The boss could not be reported. Try the website: ${this.frontendUrl}`;
-    if (error instanceof ApiError && error.isDiscordNotLinked) {
-      content = `⚠️ To report a boss by tagging it, link your Discord account first: ${this.frontendUrl}`;
-    } else if (error instanceof ApiError && error.status < 500 && error.problem?.detail) {
+    if (error instanceof ApiError && error.status < 500 && error.problem?.detail) {
       content = `⚠️ ${error.problem.detail}`;
     } else {
       console.error('[boss] Reporting from a mention failed:', error);

@@ -53,7 +53,7 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
 
 - **Bossy Nemesis:** zakładka *Report → Nemesis* zgłasza bossa z klasy
   Nemesis (94 bossy z `backend/data/nemesis.json`, bez questowych). Zgłoszeniem jest też oznaczenie roli bossa
-  (`@Dracola`) na kanale Nemesis przez gracza z połączonym kontem. Każdy boss ma w tym pliku swoje miejsca (`spots`), więc lokalizacji nie
+  (`@Dracola`) na kanale Nemesis, także przez gracza bez połączonego konta: strona pokazuje wtedy jego nazwę z Discorda, a gdy później połączy konto, jego zgłoszenia przechodzą na nie. Każdy boss ma w tym pliku swoje miejsca (`spots`), więc lokalizacji nie
   trzeba podawać; gdy miejsc jest kilka, strona i bot pytają o wybór. Alert idzie na osobny kanał `#nemesis-<świat>`
   (`NEMESIS_CHANNEL_PREFIX`, albo kanał wybrany w Players → „Discord Nemesis channels”) i pinguje rolę bossa na danym serwerze: o jego nazwie (np. „Dracola”, wielkość liter bez znaczenia),
   a gdy takiej nie ma, rolę z jego nazwą w środku (np. „Bank-Carlin Robby The Reckless”).
@@ -72,7 +72,7 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   Obok `[Add screenshot]` są `[No loot]` i `[I wasn't there]`: taki gracz nie jest liczony jako brakujący. Kto nie odpowie w 24 godziny, dostaje DM z przypomnieniem automatycznie.
 - **Kto widzi bossy na stronie:** aktywne bossy, historię i statystyki Nemesis widzą tylko gracze z jedną z rang wybranych w *Players → „Who sees Nemesis bosses”*
   (admin wybiera je z listy rang serwera, może dodać kilka; wystarczy jedna i działa dla wszystkich światów) oraz admini i moderatorzy. Dopóki żadnej nie wybrano, widzi je tylko
-  obsługa. Zgłaszać może każdy z połączonym Discordem; bez rangi nie można jednak zgłosić bossa, który jest już aktywny na tym świecie. Zmiana rangi na Discordzie działa po około minucie.
+  obsługa. Zgłaszać na stronie może każdy z połączonym Discordem; bez rangi nie można jednak zgłosić bossa, który jest już aktywny na tym świecie. Zmiana rangi na Discordzie działa po około minucie.
 - **Moderatorzy:** mają cały panel *Players*, z takimi samymi opcjami jak admini (także kanały, rangi, usuwanie kont i nadawanie rangi moderatora). Nie mogą tylko zmieniać kont adminów
   i innych moderatorów. Komendy i wiadomości na Discordzie dla adminów (`/maintenance`, cudze prośby w `/loot`, codzienny DM) dalej zależą od `ADMIN_DISCORD_IDS`.
 - **Rangi do bossów:** w *Players → „Discord boss roles”* admin wybiera dla każdego serwera i świata rangę, która otwiera kanały z bossami. Gdy po 48 godzinach
@@ -247,6 +247,7 @@ z listą `violations[]` (`property_path`, `title`).
 | GET | `/bosses` | – | słownik bossów Nemesis |
 | GET / POST | `/boss-spawns` | gracz | aktywne zgłoszenia bossów (`?server_name=`) / zgłoszenie |
 | POST | `/boss-spawns/{id}/kill` | gracz | boss nie żyje: zamyka zgłoszenie dla wszystkich |
+| GET / POST | `/internal/boss-spawns` | bot | aktywne zgłoszenia bossów (`?server_name=`) / zgłoszenie z Discorda (`discord_user_id`, `discord_name`; konto niepotrzebne) |
 | GET | `/internal/warden-spawns/{id}/recipients` | bot | odbiorcy DM |
 | POST | `/internal/discord-links` | bot | `{code, discord_user_id}` |
 

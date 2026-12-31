@@ -191,14 +191,14 @@ export class ApiClient {
     return (await this.request<{ bosses: Boss[] }>('GET', '/bosses')).bosses;
   }
 
-  /** Reports a Nemesis boss as the linked player; the backend then publishes boss.spawned. */
-  async reportBoss(discordUserId: string, report: BossReport): Promise<void> {
-    await this.request('POST', '/boss-spawns', report, discordUserId);
+  /** Reports a Nemesis boss for a player, who needs no account; the backend then publishes boss.spawned. */
+  async reportBoss(reporter: { id: string; name: string }, report: BossReport): Promise<void> {
+    await this.request('POST', '/internal/boss-spawns', { ...report, discord_user_id: reporter.id, discord_name: reporter.name });
   }
 
-  async getActiveBosses(discordUserId: string, serverName: string): Promise<{ boss: { id: number } }[]> {
+  async getActiveBosses(serverName: string): Promise<{ boss: { id: number } }[]> {
     const query = new URLSearchParams({ server_name: serverName });
-    return (await this.request<{ boss_spawns: { boss: { id: number } }[] }>('GET', `/boss-spawns?${query}`, undefined, discordUserId)).boss_spawns;
+    return (await this.request<{ boss_spawns: { boss: { id: number } }[] }>('GET', `/internal/boss-spawns?${query}`)).boss_spawns;
   }
 
   async killBoss(discordUserId: string, spawnId: string): Promise<void> {

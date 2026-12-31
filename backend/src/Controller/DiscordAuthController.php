@@ -6,6 +6,7 @@ use App\Dto\DiscordLoginRequest;
 use App\Entity\User;
 use App\Http\Json;
 use App\Http\Problem;
+use App\Repository\BossSpawnRepository;
 use App\Repository\UserRepository;
 use App\Security\ApiTokenIssuer;
 use App\Service\DiscordOAuthClient;
@@ -28,6 +29,7 @@ final class DiscordAuthController extends AbstractController
     public function __construct(
         private readonly DiscordOAuthClient $discord,
         private readonly UserRepository $users,
+        private readonly BossSpawnRepository $bossSpawns,
         private readonly EntityManagerInterface $em,
         private readonly ClockInterface $clock,
         private readonly LoggerInterface $logger,
@@ -71,6 +73,7 @@ final class DiscordAuthController extends AbstractController
             }
             $current->linkDiscord($discordUser->id, $discordUser->username);
             $this->em->flush();
+            $this->bossSpawns->takeOverGuestReports($current);
 
             return $this->json(['user' => Json::user($current)]);
         }
@@ -98,6 +101,9 @@ final class DiscordAuthController extends AbstractController
         $user->linkDiscord($discordUser->id, $discordUser->username);
         $this->em->persist($user);
 
-        return $this->json(ApiTokenIssuer::issue($this->em, $this->clock, $user), 201);
+        $session = ApiTokenIssuer::issue($this->em, $this->clock, $user);
+        $this->bossSpawns->takeOverGuestReports($user);
+
+        return $this->json($session, 201);
     }
 }

@@ -27,8 +27,6 @@ use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface
 final class ApiTokenAuthenticator extends AbstractAuthenticator implements AuthenticationEntryPointInterface
 {
     public const DISCORD_USER_HEADER = 'X-Discord-User-Id';
-    /** Request attribute: the bot itself asks, also when it acts as a player. */
-    public const VIA_BOT = '_via_bot';
 
     public function __construct(
         private readonly ApiTokenRepository $tokens,
@@ -70,7 +68,6 @@ final class ApiTokenAuthenticator extends AbstractAuthenticator implements Authe
 
     private function authenticateBot(Request $request): Passport
     {
-        $request->attributes->set(self::VIA_BOT, true);
         $discordUserId = $request->headers->get(self::DISCORD_USER_HEADER);
         if (null === $discordUserId || '' === $discordUserId) {
             return new SelfValidatingPassport(new UserBadge('discord-bot', static fn () => new BotUser()));
