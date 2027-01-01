@@ -18,6 +18,7 @@ import { LootDesk } from './loot.js';
 import { MaintenanceCommand, buildBackOnlineMessage, buildMaintenanceMessage, noticeFromEvent } from './maintenance.js';
 import { CachedList, MonsterCatalog } from './monsterCatalog.js';
 import { Notifier } from './notifier.js';
+import { PlayerNames } from './playerNames.js';
 import { Watchdog } from './watchdog.js';
 
 async function registerCommands(config: Config, applicationId: string): Promise<void> {
@@ -43,10 +44,14 @@ async function main(): Promise<void> {
     console.warn('[discord] DISCORD_TOKEN is empty - running in dry-run mode (events are only logged)');
   }
 
-  const presence = new AlertPresence({
-    load: (spawnId, messageId) => api.getPresence(spawnId, messageId),
-    save: (spawnId, messageId, lists) => api.savePresence(spawnId, messageId, lists),
-  });
+  const names = new PlayerNames(api, client);
+  const presence = new AlertPresence(
+    {
+      load: (spawnId, messageId) => api.getPresence(spawnId, messageId),
+      save: (spawnId, messageId, lists) => api.savePresence(spawnId, messageId, lists),
+    },
+    names,
+  );
   const channels = new AlertChannels(() => api.getAlertChannels(), config.channelPrefix);
   const notifier = new Notifier(client, api, catalog, {
     channelPrefix: config.channelPrefix,
@@ -57,26 +62,31 @@ async function main(): Promise<void> {
     frontendUrl: config.frontendUrl,
     pingRoleIds: config.pingRoleIds,
     presence,
+    names,
   });
   console.info(
     `[notify] DMs ${config.directMessages ? 'enabled' : 'disabled'}; expired alerts are ${config.deleteExpired ? 'deleted' : 'kept with disabled buttons'}`,
   );
 
   // Bosses have their own channels and [OMW] lists.
-  const bossPresence = new AlertPresence({
-    load: (spawnId, messageId) => api.getBossPresence(spawnId, messageId),
-    save: (spawnId, messageId, lists) => {
-      // Whoever clicked since the start is in the cache; the backend keeps the names it already has.
-      const known = [...lists.onMyWay, ...lists.onSite].flatMap((id) => client?.users.cache.get(id) ?? []);
-      return api.saveBossPresence(spawnId, messageId, lists, Object.fromEntries(known.map((user) => [user.id, user.displayName])));
+  const bossPresence = new AlertPresence(
+    {
+      load: (spawnId, messageId) => api.getBossPresence(spawnId, messageId),
+      save: (spawnId, messageId, lists) => {
+        // Whoever clicked since the start is in the cache; the backend keeps the names it already has.
+        const known = [...lists.onMyWay, ...lists.onSite].flatMap((id) => client?.users.cache.get(id) ?? []);
+        return api.saveBossPresence(spawnId, messageId, lists, Object.fromEntries(known.map((user) => [user.id, user.displayName])));
+      },
     },
-  });
+    names,
+  );
   const bossChannels = new AlertChannels(() => api.getBossChannels(), config.bossChannelPrefix);
   const bossNotifier = new BossNotifier(client, {
     channels: bossChannels,
     fallbackRoleIds: config.bossRoleIds,
     deleteExpired: config.deleteExpired,
     presence: bossPresence,
+    names,
   });
 
   let loot: LootDesk | null = null;

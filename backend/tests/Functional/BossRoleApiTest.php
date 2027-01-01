@@ -123,7 +123,7 @@ final class BossRoleApiTest extends ApiTestCase
         $boss = $this->em->getRepository(Boss::class)->findOneBy(['name' => 'Ferumbras'])->getId();
         $bob = $this->tokenFor($this->createUser('bob@example.com', self::BOB));
         $anna = $this->tokenFor($this->createUser('anna@example.com', self::ANNA));
-        $report = fn (string $token, string $world = 'Monza', array $headers = []): array => $this->requestJson('POST', '/api/v1/boss-spawns', ['boss_id' => $boss, 'server_name' => $world], $token, $headers);
+        $report = fn (string $token, string $world = 'Monza'): array => $this->requestJson('POST', '/api/v1/boss-spawns', ['boss_id' => $boss, 'server_name' => $world], $token);
 
         $report($bob);
         self::assertResponseStatusCodeSame(201);
@@ -135,9 +135,8 @@ final class BossRoleApiTest extends ApiTestCase
         self::assertResponseStatusCodeSame(201, 'sees it, so the website asked first');
 
         // Tagging the role on Discord: the bot checks for the player, who needs no role.
-        $asBob = ['X-Discord-User-Id' => self::BOB];
-        self::assertCount(2, $this->requestJson('GET', '/api/v1/boss-spawns?server_name=Monza', null, self::BOT_TOKEN, $asBob)['boss_spawns']);
-        $report(self::BOT_TOKEN, 'Monza', $asBob);
+        self::assertCount(2, $this->requestJson('GET', '/api/v1/internal/boss-spawns?server_name=Monza', null, self::BOT_TOKEN)['boss_spawns']);
+        $this->requestJson('POST', '/api/v1/internal/boss-spawns', ['boss_id' => $boss, 'server_name' => 'Monza', 'discord_user_id' => self::BOB, 'discord_name' => 'Bob'], self::BOT_TOKEN);
         self::assertResponseStatusCodeSame(201);
     }
 

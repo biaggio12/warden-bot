@@ -125,7 +125,7 @@ final class AdminLootController extends AbstractController
                     'id' => $spawn->getId()->toRfc4122(),
                     'boss' => $spawn->getBoss()->getName(),
                     'server_name' => $spawn->getServerName(),
-                    'reported_by' => $this->reporters->ofPlayer($spawn->getReportedBy(), $spawn->getServerName()),
+                    'reported_by' => $this->reporters->ofBoss($spawn),
                     'has_role' => null !== $this->roles->of($request->getGuildId(), $spawn->getServerName()),
                     'loot' => Json::loot($request, $now),
                 ];

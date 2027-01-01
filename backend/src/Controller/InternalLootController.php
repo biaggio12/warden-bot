@@ -33,7 +33,7 @@ use Symfony\Component\Routing\Attribute\Route;
 /**
  * Loot screenshots of Nemesis bosses, for the Discord bot only (ROLE_BOT, see
  * security.yaml): it messages the players and posts the pictures, so asking makes no sense
- * without it. The players may have no account; the reporter always has one.
+ * without it. Neither the players nor the reporter need an account.
  */
 #[Route('/api/v1/internal/boss-loot')]
 final class InternalLootController extends AbstractController
@@ -62,9 +62,9 @@ final class InternalLootController extends AbstractController
     {
         $reporter = $this->users->findOneByDiscordUserId($discordUserId);
         $now = $this->clock->now();
-        $reports = null === $reporter ? [] : $this->reportsOf($reporter, $now);
+        $reports = $this->reportsOf($reporter ?? $discordUserId, $now);
         if ($this->mayRemindForOthers($discordUserId)) {
-            foreach ($this->requests->findOpenOfOthers($reporter, $now, self::MENU) as $request) {
+            foreach ($this->requests->findOpenOfOthers($reporter ?? $discordUserId, $now, self::MENU) as $request) {
                 $reports[] = $this->view($request->getSpawn(), $request);
             }
         }
@@ -73,10 +73,10 @@ final class InternalLootController extends AbstractController
     }
 
     /** @return list<array<string, mixed>> */
-    private function reportsOf(User $reporter, \DateTimeImmutable $now): array
+    private function reportsOf(User|string $reporter, \DateTimeImmutable $now): array
     {
         $spawns = $this->spawns->findRecentOf($reporter, $now->modify('-7 days'));
-        $requests = $this->requests->findOfReports(array_map(static fn (BossSpawn $s): string => $s->getId()->toRfc4122(), $spawns), $reporter);
+        $requests = $this->requests->findOfReports(array_map(static fn (BossSpawn $s): string => $s->getId()->toRfc4122(), $spawns));
         $reports = [];
         foreach ($spawns as $spawn) {
             $request = $requests[$spawn->getId()->toRfc4122()] ?? null;
@@ -285,12 +285,11 @@ final class InternalLootController extends AbstractController
 
     private function notReporter(BossSpawn $spawn, string $discordUserId): ?JsonResponse
     {
-        $reporter = $spawn->getReportedBy();
-        if (null === $reporter || $reporter->getDiscordUserId() !== $discordUserId) {
+        if ($spawn->getReporterDiscordUserId() !== $discordUserId) {
             return Problem::response(403, 'Only the player who reported this boss can ask for the loot.');
         }
 
-        return $reporter->isBlocked() ? Problem::accountBlocked() : null;
+        return true === $spawn->getReportedBy()?->isBlocked() ? Problem::accountBlocked() : null;
     }
 
     /** @return array<string, mixed> */
@@ -300,7 +299,7 @@ final class InternalLootController extends AbstractController
             'spawn_id' => $spawn->getId()->toRfc4122(),
             'boss' => $spawn->getBoss()->getName(),
             'server_name' => $spawn->getServerName(),
-            'reported_by_discord_user_id' => $spawn->getReportedBy()?->getDiscordUserId(),
+            'reported_by_discord_user_id' => $spawn->getReporterDiscordUserId(),
             'killed_at' => Json::date($spawn->getKilledAt() ?? $spawn->getCreatedAt()),
             'active' => $spawn->isActive($this->clock->now()),
             // Admins may take this world's boss role over a missing screenshot.

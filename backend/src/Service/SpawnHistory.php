@@ -65,11 +65,13 @@ final readonly class SpawnHistory
                         SELECT json_array_elements_text(wp.on_my_way) AS player FROM warden_spawn_presence wp WHERE wp.spawn_id = s.id
                         UNION SELECT json_array_elements_text(wp.on_site) FROM warden_spawn_presence wp WHERE wp.spawn_id = s.id
                     ) p)';
+        // A boss may be reported without an account.
+        $discordName = AlertKind::Boss === $kind ? 'COALESCE(s.guest_discord_name, u.discord_username)' : 'u.discord_username';
         $rows = $this->db->fetchAllAssociative(
             "SELECT s.id, s.server_name, {$kind->citySql()} AS city, {$kind->locationSql()} AS location_description, s.created_at, s.expires_at, s.reported_by_user_id,
                     CASE WHEN s.status = 'ACTIVE' AND s.expires_at <= :now THEN 'EXPIRED' ELSE s.status END AS status,
                     m.id AS monster_id, m.name AS monster_name, m.image_url,
-                    u.discord_username,
+                    $discordName AS discord_username,
                     $responded AS responded
              FROM {$kind->reportsTable()} s
              {$kind->creatureJoin()}

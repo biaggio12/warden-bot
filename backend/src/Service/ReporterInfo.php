@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Entity\BossSpawn;
 use App\Entity\Character;
 use App\Entity\User;
 use App\Entity\WardenSpawn;
@@ -29,9 +30,21 @@ final readonly class ReporterInfo
     }
 
     /**
+     * The same for a boss, whose reporter may have no account.
+     *
      * @return array{characters: list<string>, discord_name: ?string}
      */
-    public function ofPlayer(?User $reporter, string $serverName): array
+    public function ofBoss(BossSpawn $spawn): array
+    {
+        $guest = $spawn->getGuestDiscordName();
+
+        return null !== $guest ? ['characters' => [], 'discord_name' => $guest] : $this->ofPlayer($spawn->getReportedBy(), $spawn->getServerName());
+    }
+
+    /**
+     * @return array{characters: list<string>, discord_name: ?string}
+     */
+    private function ofPlayer(?User $reporter, string $serverName): array
     {
         if (null === $reporter) {
             return ['characters' => [], 'discord_name' => null];

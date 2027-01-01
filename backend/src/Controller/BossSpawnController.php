@@ -10,27 +10,24 @@ use App\Http\DateWindow;
 use App\Http\Json;
 use App\Http\Problem;
 use App\Message\BossKilledEvent;
-use App\Message\BossSpawnedEvent;
 use App\Message\LootReminderEvent;
 use App\Repository\BossRepository;
 use App\Repository\BossSpawnRepository;
 use App\Repository\LootRequestRepository;
 use App\Security\AdminPolicy;
-use App\Security\ApiTokenAuthenticator;
 use App\Service\BossAccess;
+use App\Service\BossReports;
 use App\Service\BossStats;
 use App\Service\DiscordGuildDirectory;
 use App\Service\ReporterInfo;
 use App\Service\SpawnHistory;
 use App\Service\StatsWindow;
 use App\Service\WorldRegistry;
-use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -40,15 +37,11 @@ use Symfony\Component\Uid\Uuid;
 
 /**
  * Reports of Nemesis bosses. Unlike Wardens they earn no points and ping a Discord role.
- * Any player may report one; seeing them takes a role on Discord (BossAccess).
+ * Any player may report one (on Discord also without an account, see InternalBossController); seeing them takes a role on Discord (BossAccess).
  */
 #[Route('/api/v1/boss-spawns')]
 final class BossSpawnController extends AbstractController
 {
-    /** Every report pings a whole role, so a player may send only a few at a time. */
-    public const REPORT_LIMIT = 5;
-    public const REPORT_WINDOW_SECONDS = 300;
-
     public function __construct(
         private readonly BossSpawnRepository $spawns,
         private readonly ClockInterface $clock,
@@ -61,10 +54,9 @@ final class BossSpawnController extends AbstractController
     }
 
     #[Route('', name: 'api_boss_spawns_list', methods: ['GET'])]
-    public function list(Request $request, #[CurrentUser] User $user, #[MapQueryParameter('server_name')] ?string $serverName = null): JsonResponse
+    public function list(#[CurrentUser] User $user, #[MapQueryParameter('server_name')] ?string $serverName = null): JsonResponse
     {
-        // The bot looks for a report already made before it sends another one for a player.
-        if (!$request->attributes->has(ApiTokenAuthenticator::VIA_BOT) && null !== $refusal = $this->access->refusal($user)) {
+        if (null !== $refusal = $this->access->refusal($user)) {
             return $refusal;
         }
 
@@ -145,12 +137,12 @@ final class BossSpawnController extends AbstractController
 
     #[Route('', name: 'api_boss_spawns_create', methods: ['POST'])]
     public function create(
-        Request $request,
         #[CurrentUser] User $user,
         #[MapRequestPayload] CreateBossSpawnRequest $payload,
         BossRepository $bosses,
         WorldRegistry $worlds,
         DiscordGuildDirectory $guilds,
+        BossReports $reports,
     ): JsonResponse {
         // Without Discord the bot cannot tell which servers are the reporter's.
         $discordUserId = $user->getDiscordUserId();
@@ -169,7 +161,7 @@ final class BossSpawnController extends AbstractController
         // The website warns those who see the active bosses before they ping everyone again. The
         // others cannot be shown the report, so it is refused.
         $world = $worlds->canonicalize((string) $payload->serverName);
-        if (!$request->attributes->has(ApiTokenAuthenticator::VIA_BOT) && false === $this->access->canSee($user)) {
+        if (false === $this->access->canSee($user)) {
             foreach ($this->spawns->findActive($world, $this->clock->now()) as $active) {
                 if ($active->getBoss() === $boss) {
                     return Problem::response(409, \sprintf('%s is already reported on %s. Its alert is already out on Discord.', $boss->getName(), $world), ['code' => 'already_reported']);
@@ -177,36 +169,9 @@ final class BossSpawnController extends AbstractController
             }
         }
 
-        // The check and the insert run under a lock on the player, so parallel requests
-        // cannot all slip under the limit.
-        $spawn = $this->em->wrapInTransaction(function () use ($user, $payload, $boss, $world): ?BossSpawn {
-            $this->em->lock($user, LockMode::PESSIMISTIC_WRITE);
-            $now = $this->clock->now();
-            $since = $now->modify(\sprintf('-%d seconds', self::REPORT_WINDOW_SECONDS));
-            if (\count($this->spawns->reportTimesSince($user, $since)) >= self::REPORT_LIMIT) {
-                return null;
-            }
-            $spawn = new BossSpawn(
-                boss: $boss,
-                serverName: $world,
-                locationDescription: $payload->locationDescription,
-                reportedBy: $user,
-                createdAt: $now,
-                additionalInfo: $payload->additionalInfo,
-                discordGuildId: $payload->discordGuildId,
-            );
-            $this->em->persist($spawn);
+        $spawn = $reports->create($user, $boss, $world, $payload);
 
-            return $spawn;
-        });
-        if (null === $spawn) {
-            return Problem::response(429, \sprintf('You can send at most %d boss reports in %d minutes.', self::REPORT_LIMIT, intdiv(self::REPORT_WINDOW_SECONDS, 60)), ['code' => 'report_limit']);
-        }
-
-        // Only after the commit: a click on the alert must find the report.
-        $this->bus->dispatch(BossSpawnedEvent::fromSpawn($spawn, $this->reporters->ofPlayer($user, $spawn->getServerName()), $payload->roleTagged));
-
-        return $this->json($this->view($spawn), 201);
+        return $spawn instanceof JsonResponse ? $spawn : $this->json($this->view($spawn), 201);
     }
 
     /**
@@ -265,7 +230,7 @@ final class BossSpawnController extends AbstractController
     /** @return array<string, mixed> */
     private function view(BossSpawn $spawn): array
     {
-        return Json::bossSpawn($spawn, $this->reporters->ofPlayer($spawn->getReportedBy(), $spawn->getServerName()));
+        return Json::bossSpawn($spawn, $this->reporters->ofBoss($spawn));
     }
 
     private function invalid(string $field, string $message): JsonResponse

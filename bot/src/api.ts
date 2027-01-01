@@ -88,6 +88,13 @@ export class ApiClient {
     return body.recipients;
   }
 
+  /** Names on the website by Discord user id; players without an account (or a name) are left out. */
+  async getPlayerNames(discordUserIds: string[]): Promise<Record<string, string>> {
+    const query = new URLSearchParams({ discord_user_ids: discordUserIds.join(',') });
+    const { players } = await this.request<{ players: { discord_user_id: string; name: string }[] }>('GET', `/internal/player-names?${query}`);
+    return Object.fromEntries(players.map((player) => [player.discord_user_id, player.name]));
+  }
+
   /** The full [OMW] / [No Need] lists of one alert (empty for one nobody clicked). */
   async getPresence(spawnId: string, messageId: string): Promise<Presence> {
     const body = await this.request<{ on_my_way: string[]; on_site: string[] }>('GET', this.presencePath(spawnId, messageId));
@@ -191,14 +198,14 @@ export class ApiClient {
     return (await this.request<{ bosses: Boss[] }>('GET', '/bosses')).bosses;
   }
 
-  /** Reports a Nemesis boss as the linked player; the backend then publishes boss.spawned. */
-  async reportBoss(discordUserId: string, report: BossReport): Promise<void> {
-    await this.request('POST', '/boss-spawns', report, discordUserId);
+  /** Reports a Nemesis boss for a player, who needs no account; the backend then publishes boss.spawned. */
+  async reportBoss(reporter: { id: string; name: string }, report: BossReport): Promise<void> {
+    await this.request('POST', '/internal/boss-spawns', { ...report, discord_user_id: reporter.id, discord_name: reporter.name });
   }
 
-  async getActiveBosses(discordUserId: string, serverName: string): Promise<{ boss: { id: number } }[]> {
+  async getActiveBosses(serverName: string): Promise<{ boss: { id: number } }[]> {
     const query = new URLSearchParams({ server_name: serverName });
-    return (await this.request<{ boss_spawns: { boss: { id: number } }[] }>('GET', `/boss-spawns?${query}`, undefined, discordUserId)).boss_spawns;
+    return (await this.request<{ boss_spawns: { boss: { id: number } }[] }>('GET', `/internal/boss-spawns?${query}`)).boss_spawns;
   }
 
   async killBoss(discordUserId: string, spawnId: string): Promise<void> {

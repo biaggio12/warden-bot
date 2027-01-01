@@ -22,9 +22,9 @@ import {
   monsterNameOfAlert,
   parsePostedAlert,
   presenceOf,
-  withPresence,
 } from './messages.js';
 import type { MonsterCatalog } from './monsterCatalog.js';
+import type { PlayerNames } from './playerNames.js';
 import { SpawnRegistry, type CloseReason, type SentMessage } from './spawnRegistry.js';
 
 const DM_CONCURRENCY = 5;
@@ -52,6 +52,8 @@ export interface NotifierOptions {
   pingRoleIds?: string[];
   /** The presence lists the buttons keep (shared with the interaction handler). */
   presence?: AlertPresence;
+  /** Names of the players shown in the alerts. */
+  names?: PlayerNames;
 }
 
 /**
@@ -96,8 +98,8 @@ export class Notifier {
   }
 
   /** The channel alerts, then the DMs. */
-  private async announce(spawn: WardenSpawned): Promise<void> {
-
+  private async announce(reported: WardenSpawned): Promise<void> {
+    const spawn = (await this.options.names?.nameReporter(reported)) ?? reported;
     const recipients = await this.recipientsOf(spawn);
     const mentionIds = recipients.map((r) => r.discord_user_id);
 
@@ -261,7 +263,8 @@ export class Notifier {
    * list get a ping. It comes down when its original time runs out, as usual. Alerts
    * the registry does not know (posted before a restart) are looked up in the history.
    */
-  async onKilled(event: WardenKilled): Promise<void> {
+  async onKilled(killed: WardenKilled): Promise<void> {
+    const event = (await this.options.names?.nameKiller(killed)) ?? killed;
     if (!this.client?.user) {
       console.info(`[dry-run] Spawn ${event.spawn_id} @ ${event.server_name} reported killed`);
       return;
@@ -348,12 +351,14 @@ export class Notifier {
     if (!embed) return;
     const killer = killerOf(event);
     // The lists as the buttons last left them, with no edit of theirs still on the way.
-    const presence = (await this.presence.close(alert.id, event.spawn_id)) ?? presenceOf(embed.toJSON());
+    const known = await this.presence.close(alert.id, event.spawn_id);
+    const presence = known ?? presenceOf(embed.toJSON());
 
     // Read before the edit: the killed alert no longer has the countdown to read it from.
     const expiresAt = parsePostedAlert(alert)?.expiresAt;
     try {
-      const final = withPresence(embed.toJSON(), presence).toJSON();
+      // Lists nobody could load stay as the alert shows them.
+      const final = known ? (await this.presence.render(embed.toJSON(), known)).toJSON() : embed.toJSON();
       const removedAt = this.options.deleteExpired ? (expiresAt ?? null) : null;
       await alert.edit({ embeds: [killedAlert(final, killer, new Date(), removedAt)], components: finishedButtonRows(alert) });
     } catch (error) {

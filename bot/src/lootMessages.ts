@@ -16,6 +16,7 @@ import {
   type BaseMessageOptions,
 } from 'discord.js';
 import type { BossRoleChanged } from './events.js';
+import { withReporterId } from './messages.js';
 
 export interface LootPlayer {
   discord_user_id: string;
@@ -70,12 +71,12 @@ export const lootCommand = new SlashCommandBuilder()
   .setDescription('Loot screenshots of the bosses you reported: ask for them and see who is missing')
   .setContexts(InteractionContextType.Guild);
 
-const askButton = (spawnId: string) => new ButtonBuilder().setCustomId(id('lask', spawnId)).setLabel('Ask for loot').setEmoji('📸').setStyle(ButtonStyle.Primary);
+const askButton = (spawnId: string, reporterId?: string | null) => new ButtonBuilder().setCustomId(withReporterId(id('lask', spawnId), reporterId)).setLabel('Ask for loot').setEmoji('📸').setStyle(ButtonStyle.Primary);
 const addButton = (spawnId: string) => new ButtonBuilder().setCustomId(id('lshot', spawnId)).setLabel('Add screenshot').setEmoji('📸').setStyle(ButtonStyle.Primary);
 
-/** Under the alert of a dead boss. */
-export function askForLootRow(spawnId: string): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(askButton(spawnId));
+/** Under the alert of a dead boss; `reporterId` is who may click it (see reporterIdOfAlert). */
+export function askForLootRow(spawnId: string, reporterId?: string | null): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(askButton(spawnId, reporterId));
 }
 
 /** The same place once the reporter asked. */

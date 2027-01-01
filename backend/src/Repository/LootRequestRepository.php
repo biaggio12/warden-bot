@@ -26,22 +26,27 @@ class LootRequestRepository extends ServiceEntityRepository
         return $this->find($spawn->getId(), LockMode::PESSIMISTIC_WRITE);
     }
 
-    /** @return list<LootRequest> still open ones about other players' reports, newest first */
-    public function findOpenOfOthers(?User $viewer, \DateTimeImmutable $now, int $limit): array
+    /**
+     * @param User|string $viewer the Discord user id of a player without an account
+     *
+     * @return list<LootRequest> still open ones about other players' reports, newest first
+     */
+    public function findOpenOfOthers(User|string $viewer, \DateTimeImmutable $now, int $limit): array
     {
-        $qb = $this->createQueryBuilder('l')
+        $reporter = $viewer instanceof User ? 's.reportedBy' : 's.guestDiscordUserId';
+
+        return $this->createQueryBuilder('l')
             ->addSelect('s', 'b')
             ->join('l.spawn', 's')
             ->join('s.boss', 'b')
             ->where('l.expiresAt > :now')
+            ->andWhere("$reporter <> :viewer OR $reporter IS NULL")
             ->setParameter('now', $now)
+            ->setParameter('viewer', $viewer)
             ->orderBy('l.askedAt', 'DESC')
-            ->setMaxResults($limit);
-        if (null !== $viewer) {
-            $qb->andWhere('s.reportedBy <> :viewer OR s.reportedBy IS NULL')->setParameter('viewer', $viewer);
-        }
-
-        return $qb->getQuery()->getResult();
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
     }
 
     /** @return list<LootRequest> open ones asked before `$askedBefore` whose automatic reminder is due */

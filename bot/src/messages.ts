@@ -89,8 +89,24 @@ export function presenceButtonId(list: PresenceList, spawnId: string): string {
   return [PRESENCE[list].prefix, spawnId].join(SEPARATOR);
 }
 
-export function goneButtonId(spawnId: string, confirm = false): string {
-  return [confirm ? GONE_CONFIRM_PREFIX : GONE_BUTTON_PREFIX, spawnId].join(SEPARATOR);
+export function goneButtonId(spawnId: string, confirm = false, reporterId?: string | null): string {
+  return withReporterId([confirm ? GONE_CONFIRM_PREFIX : GONE_BUTTON_PREFIX, spawnId].join(SEPARATOR), reporterId);
+}
+
+/** Buttons whose custom id ends with the reporter's Discord id: [Dead] of both kinds of alerts and [Ask for loot]. */
+const REPORTER_BUTTONS = [GONE_BUTTON_PREFIX, 'bdead', 'lask'];
+
+/**
+ * The alert shows the reporter by name only, so a button keeps their Discord id: empty for a
+ * reporter without one (null), left out when it is not known (undefined).
+ */
+export function withReporterId(customId: string, reporterId: string | null | undefined): string {
+  return reporterId === undefined ? customId : customId + SEPARATOR + (reporterId ?? '');
+}
+
+/** A player's name as plain text: no formatting, no links, and never a mention of somebody else. */
+export function plainName(name: string): string {
+  return escapeMarkdown(name, { maskedLink: true }).replaceAll('<', '<\u200b');
 }
 
 export function checkButtonId(monsterId: number, serverName: string): string {
@@ -233,7 +249,7 @@ export function buildSpawnMessage(spawn: WardenSpawned, options: SpawnMessageOpt
     row.addComponents(
       new ButtonBuilder().setCustomId(presenceButtonId('onMyWay', spawn.spawn_id)).setLabel('OMW').setEmoji('🏃').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId(presenceButtonId('onSite', spawn.spawn_id)).setLabel('No Need').setEmoji('🚫').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(goneButtonId(spawn.spawn_id)).setLabel('Dead').setEmoji('☠️').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(goneButtonId(spawn.spawn_id, false, spawn.reported_by_discord_user_id)).setLabel('Dead').setEmoji('☠️').setStyle(ButtonStyle.Danger),
     );
   }
   if (link) {
@@ -274,7 +290,15 @@ function presenceListOfField(name: string): PresenceList | null {
   );
 }
 
-/** Discord user ids on the alert's presence lists. */
+/** Whether the alert shows anybody on that list. */
+export function showsPresence(embed: EmbedLike | undefined, list: PresenceList): boolean {
+  return (embed?.fields ?? []).some((field) => presenceListOfField(field.name) === list);
+}
+
+/**
+ * Discord user ids mentioned on the alert's presence lists. Players shown by name are not
+ * among them: the backend keeps those lists (see AlertPresence).
+ */
 export function presenceOf(embed: EmbedLike | undefined): Presence {
   const presence: Presence = { onMyWay: [], onSite: [] };
   for (const field of embed?.fields ?? []) {
@@ -306,25 +330,27 @@ export function isInPresence(presence: Presence, userId: string): boolean {
 
 /**
  * The alert's embed with its presence fields rewritten (empty lists are removed).
- * Mentions inside embeds show names but never ping anyone. A list names the first
+ * Players are shown by name (`names`, by Discord id), one without a name as a mention,
+ * which pings nobody inside an embed. A list names the first
  * PRESENCE_VISIBLE players and shows the rest as "+N", while the bot keeps the full
  * lists in memory (see AlertPresence).
  */
-export function withPresence(embed: APIEmbed, presence: Presence): EmbedBuilder {
+export function withPresence(embed: APIEmbed, presence: Presence, names: Record<string, string> = {}): EmbedBuilder {
   const fields = (embed.fields ?? []).filter((f) => presenceListOfField(f.name) === null);
 
   for (const list of PRESENCE_ORDER) {
     const userIds = presence[list];
     if (userIds.length === 0) continue;
-    const mentions: string[] = [];
+    const shown: string[] = [];
     for (const id of userIds.slice(0, PRESENCE_VISIBLE)) {
-      if ([...mentions, `<@${id}>`].join(', ').length > FIELD_VALUE_LIMIT - 8) break;
-      mentions.push(`<@${id}>`);
+      const player = names[id] ? plainName(names[id]) : `<@${id}>`;
+      if ([...shown, player].join(', ').length > FIELD_VALUE_LIMIT - 8) break;
+      shown.push(player);
     }
-    const hidden = userIds.length - mentions.length;
+    const hidden = userIds.length - shown.length;
     fields.push({
       name: `${PRESENCE[list].field} (${userIds.length})`,
-      value: mentions.join(', ') + (hidden > 0 ? ` +${hidden}` : ''),
+      value: shown.join(', ') + (hidden > 0 ? ` +${hidden}` : ''),
     });
   }
 
@@ -461,37 +487,42 @@ export function goneConfirmation(spawnId: string, monsterName: string | null): B
 }
 
 /**
- * Who reported the Warden: their Discord mention (shows the name, pings nobody inside an
- * embed) and their characters on that world, the names they go by in game.
+ * Who reported the Warden: their name (a mention only when nobody knows it) and their
+ * characters on that world, the names they go by in game.
  */
 export function reporterOf(
   spawn: Pick<WardenSpawned, 'reported_by_characters' | 'reported_by_discord_user_id' | 'reported_by_name'>,
 ): string {
   const characters = spawn.reported_by_characters.map((name) => escapeMarkdown(name)).join(', ');
-  const who = spawn.reported_by_discord_user_id
-    ? `<@${spawn.reported_by_discord_user_id}>`
-    : spawn.reported_by_name
-      ? escapeMarkdown(spawn.reported_by_name)
+  const who = spawn.reported_by_name
+    ? plainName(spawn.reported_by_name)
+    : spawn.reported_by_discord_user_id
+      ? `<@${spawn.reported_by_discord_user_id}>`
       : null;
   if (who && characters) return `${who} (${characters})`;
   return who ?? (characters || 'a player');
 }
 
 /**
- * The reporter's Discord id from the alert's "Reported by" field: null when the reporter
- * has no Discord account, undefined for alerts without the field (posted before it
- * existed), which leaves the decision to the backend.
+ * The reporter's Discord id, from the alert's buttons (see withReporterId) or, on alerts
+ * from before they had it, the mention in "Reported by": null when the reporter has no
+ * Discord account, undefined when the alert does not tell, which leaves the decision to
+ * the backend.
  */
 export function reporterIdOfAlert(message: PostedMessage): string | null | undefined {
+  for (const button of buttonsOf(message)) {
+    const [prefix = '', , reporterId] = ('customId' in button && button.customId ? button.customId : '').split(SEPARATOR);
+    if (REPORTER_BUTTONS.includes(prefix) && reporterId !== undefined) return reporterId || null;
+  }
   const field = message.embeds[0]?.toJSON().fields?.find((f) => f.name === 'Reported by');
   if (!field) return undefined;
   return /^<@!?(\d+)>/.exec(field.value)?.[1] ?? null;
 }
 
-/** Who closed a report: a Discord mention (shows their name, pings nobody inside an embed) or their username. */
+/** Who closed a report: their name, or a mention when nobody knows it. */
 export function killerOf(event: { killed_by_discord_user_id: string | null; killed_by_name: string | null }): string {
-  if (event.killed_by_discord_user_id) return `<@${event.killed_by_discord_user_id}>`;
-  return event.killed_by_name ? `**${escapeMarkdown(event.killed_by_name)}**` : 'a player on the web app';
+  if (event.killed_by_name) return `**${plainName(event.killed_by_name)}**`;
+  return event.killed_by_discord_user_id ? `<@${event.killed_by_discord_user_id}>` : 'a player on the web app';
 }
 
 /**
