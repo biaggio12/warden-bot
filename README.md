@@ -34,6 +34,9 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   Wardena. Powiadomienia już dotarły, a kanał zostaje czysty. Opcjonalnie (`DISCORD_DM_ENABLED=true`, domyślnie wyłączone)
   wysyła też DM graczom z połączonym Discordem i postacią na tym świecie, która **nie ma** jeszcze
   tego potwora. Zgłaszający nie dostaje DM.
+- **Nicki w alertach:** embed alertu (Wardeny i Nemesis) pokazuje zgłaszającego, zabójcę i listy OMW zwykłym
+  tekstem: nick ze strony (`GET /internal/player-names`), a bez konta na stronie nazwę z Discorda. ID zgłaszającego
+  bot trzyma w przycisku `[Dead]` / `[Ask for loot]`, a listy w backendzie.
 - **Worker** uruchamia Symfony Scheduler: co 60 s jedno `UPDATE … RETURNING` zamyka przeterminowane
   zgłoszenia (`ACTIVE → EXPIRED`) i publikuje `WardenExpiredEvent`. Bot **usuwa** wtedy alert
   (z `DISCORD_DELETE_EXPIRED=false` zostawia go z wyłączonym przyciskiem). Bot ma też własny timer

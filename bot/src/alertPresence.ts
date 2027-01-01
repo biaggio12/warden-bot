@@ -1,5 +1,6 @@
 import type { APIEmbed, EmbedBuilder } from 'discord.js';
-import { presenceOf, withPresence, type Presence } from './messages.js';
+import { PRESENCE_VISIBLE, presenceOf, showsPresence, withPresence, type Presence } from './messages.js';
+import type { PlayerNames } from './playerNames.js';
 
 type Write = (embed: EmbedBuilder) => Promise<unknown>;
 
@@ -25,6 +26,8 @@ interface Entry {
   pending: Write | null;
   flushing: Promise<void> | null;
   closed: boolean;
+  /** The alert shows players by name only and the store did not answer: the lists are not known. */
+  unreadable: boolean;
   touchedAt: number;
 }
 
@@ -45,8 +48,15 @@ export class AlertPresence {
 
   constructor(
     private readonly store: PresenceStore | null = null,
+    private readonly names: Pick<PlayerNames, 'of'> | null = null,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** The alert's embed with these lists, the players shown by name. */
+  async render(embed: APIEmbed, presence: Presence): Promise<EmbedBuilder> {
+    const shown = [...presence.onMyWay.slice(0, PRESENCE_VISIBLE), ...presence.onSite.slice(0, PRESENCE_VISIBLE)];
+    return withPresence(embed, presence, shown.length > 0 ? await this.names?.of(shown) : {});
+  }
 
   /** The full latest lists of an alert. */
   async of(alert: AlertRef, embed: APIEmbed): Promise<Presence> {
@@ -65,6 +75,11 @@ export class AlertPresence {
     const entry = this.entryOf(alert, embed);
     // Changes queue up behind the load in the order they came in.
     await entry.ready;
+    if (entry.unreadable) {
+      // Saving now would replace everybody on the lists with this one player.
+      console.warn(`[presence] The lists of alert ${alert.messageId} are not known, click ignored`);
+      return;
+    }
     if (entry.closed) {
       return Promise.resolve();
     }
@@ -78,13 +93,30 @@ export class AlertPresence {
   /**
    * The alert's lists: the store's when it has any, otherwise what the embed names (an
    * alert nobody clicked, or one from before the store, or the store is unreachable).
+   * An unreachable store and an alert that names players without their ids leave the
+   * lists unknown; the next click tries again.
    */
   private entryOf({ spawnId, messageId }: AlertRef, embed: APIEmbed): Entry {
     let entry = this.alerts.get(messageId);
     if (!entry) {
-      const created: Entry = { spawnId, embed, presence: presenceOf(embed), ready: Promise.resolve(), pending: null, flushing: null, closed: false, touchedAt: this.now() };
+      const created: Entry = {
+        spawnId,
+        embed,
+        presence: presenceOf(embed),
+        ready: Promise.resolve(),
+        pending: null,
+        flushing: null,
+        closed: false,
+        unreadable: false,
+        touchedAt: this.now(),
+      };
       created.ready = this.load(spawnId, messageId).then((stored) => {
         if (stored) created.presence = stored;
+        const { onMyWay, onSite } = created.presence;
+        if (stored === undefined && onMyWay.length + onSite.length === 0 && (showsPresence(embed, 'onMyWay') || showsPresence(embed, 'onSite'))) {
+          created.unreadable = true;
+          this.alerts.delete(messageId);
+        }
       });
       this.alerts.set(messageId, created);
       entry = created;
@@ -92,14 +124,15 @@ export class AlertPresence {
     return entry;
   }
 
-  private async load(spawnId: string, messageId: string): Promise<Presence | null> {
+  /** The stored lists: null when there are none, undefined when the store did not answer. */
+  private async load(spawnId: string, messageId: string): Promise<Presence | null | undefined> {
     if (!this.store) return null;
     try {
       const stored = await this.store.load(spawnId, messageId);
       return stored.onMyWay.length > 0 || stored.onSite.length > 0 ? stored : null;
     } catch (error) {
       console.warn(`[presence] Could not load the lists of alert ${messageId}:`, (error as Error).message);
-      return null;
+      return undefined;
     }
   }
 
@@ -112,9 +145,10 @@ export class AlertPresence {
   async close(messageId: string, spawnId?: string): Promise<Presence | null> {
     const entry = this.alerts.get(messageId);
     if (!entry) {
-      return spawnId ? this.load(spawnId, messageId) : null;
+      return (spawnId && (await this.load(spawnId, messageId))) || null;
     }
     await entry.ready;
+    if (entry.unreadable) return null;
     entry.closed = true;
     entry.pending = null;
     await entry.flushing;
@@ -127,12 +161,12 @@ export class AlertPresence {
       entry.pending = null;
       const presence = entry.presence;
       await Promise.all([
-        write(withPresence(entry.embed, presence)).catch((error: Error) =>
-          console.warn(`[presence] Could not update the lists of alert ${messageId}:`, error.message),
-        ),
-        this.store?.save(entry.spawnId, messageId, presence).catch((error: Error) =>
-          console.warn(`[presence] Could not save the lists of alert ${messageId}:`, error.message),
-        ),
+        this.render(entry.embed, presence)
+          .then(write)
+          .catch((error: Error) => console.warn(`[presence] Could not update the lists of alert ${messageId}:`, error.message)),
+        this.store
+          ?.save(entry.spawnId, messageId, presence)
+          .catch((error: Error) => console.warn(`[presence] Could not save the lists of alert ${messageId}:`, error.message)),
       ]);
     }
     entry.flushing = null;

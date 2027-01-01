@@ -2,6 +2,8 @@ import { ChannelType, Collection, DiscordAPIError } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AlertChannels } from '../src/alertChannels.js';
 import { AlertPresence } from '../src/alertPresence.js';
+import { reporterIdOfAlert } from '../src/messages.js';
+import { PlayerNames } from '../src/playerNames.js';
 import { ApiError, type ApiClient, type Boss } from '../src/api.js';
 import { BossButtons } from '../src/bossButtons.js';
 import { parseBossAlert, parseBossButton, rolesOfBoss } from '../src/bossMessages.js';
@@ -170,7 +172,7 @@ describe('BossNotifier', () => {
     await notifier.onKilled(killed);
 
     expect(alert.embeds[0].title).toBe('💀 Ferumbras');
-    expect(alert.components.flatMap((row: any) => row.components.map((c: any) => c.customId))).toEqual([`lask|${ID}`]);
+    expect(alert.components.flatMap((row: any) => row.components.map((c: any) => c.customId))).toEqual([`lask|${ID}|7`]);
     expect(alert.reply).toHaveBeenCalledTimes(1);
     expect(alert.reply.mock.calls[0][0].allowedMentions).toEqual({ parse: [], users: ['42'], repliedUser: false });
     expect(alert.delete).not.toHaveBeenCalled();
@@ -195,6 +197,20 @@ describe('BossNotifier', () => {
     expect(alert.reply.mock.calls[0][0].content).toContain('<@42>');
     await vi.advanceTimersByTimeAsync(30 * 60_000);
     expect(alert.delete).toHaveBeenCalled();
+  });
+
+  it('shows the reporter and the killer by name, and still knows who may ask for the loot', async () => {
+    const names = new PlayerNames({ getPlayerNames: async () => ({ '7': 'Site', '8': 'Killer' }) }, null);
+    const { notifier, sent } = setup({ names });
+    await notifier.onSpawned(boss({ reported_by_discord_user_id: '7', reported_by_name: null, reported_by_characters: [] }));
+    const reporter = () => sent[0].embeds[0].toJSON().fields.find((f: { name: string }) => f.name === 'Reported by').value;
+    expect(reporter()).toBe('Site');
+
+    await notifier.onKilled({ ...killed, killed_by_discord_user_id: '8', killed_by_name: null });
+
+    expect(reporter()).toBe('Site');
+    expect(sent[0].embeds[0].toJSON().description).toContain('reported by **Killer**');
+    expect(reporterIdOfAlert(sent[0])).toBe('7');
   });
 
   it('tells the players the store knows after a restart, not only those the alert names', async () => {

@@ -112,4 +112,18 @@ final class InternalApiTest extends ApiTestCase
         $this->requestJson('GET', '/api/v1/internal/warden-spawns/00000000-0000-0000-0000-000000000000/presence/1111111111111111111', token: self::BOT_TOKEN);
         self::assertResponseStatusCodeSame(404);
     }
+
+    public function testNamesPlayersWithAnAccount(): void
+    {
+        $this->createUser(discordUserId: '100000000000000001')->linkDiscord('100000000000000001', 'Łukasz');
+        $this->createUser('linked-by-code@example.com', '100000000000000002');
+        $this->em->flush();
+        $url = '/api/v1/internal/player-names?discord_user_ids=';
+
+        $data = $this->requestJson('GET', $url.'100000000000000001,100000000000000002,100000000000000003', token: self::BOT_TOKEN);
+        self::assertSame(['players' => [['discord_user_id' => '100000000000000001', 'name' => 'Łukasz']]], $data);
+
+        $this->requestJson('GET', $url.'abc', token: self::BOT_TOKEN);
+        self::assertResponseStatusCodeSame(400);
+    }
 }

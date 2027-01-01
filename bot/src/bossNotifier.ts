@@ -4,8 +4,9 @@ import { AlertPresence } from './alertPresence.js';
 import { bossKillNotice, bossPresence, buildBossMessage, expiredBossAlert, killedBossAlert, parseBossAlert, rolesOfBoss } from './bossMessages.js';
 import { askForLootRow } from './lootMessages.js';
 import type { BossDeleted, BossExpired, BossKilled, BossSpawned } from './events.js';
-import { chunkMentions, killerOf, monsterNameOfAlert, presenceOf, withPresence } from './messages.js';
+import { chunkMentions, killerOf, monsterNameOfAlert, presenceOf, reporterIdOfAlert } from './messages.js';
 import { ignoreUnknownMessage } from './notifier.js';
+import type { PlayerNames } from './playerNames.js';
 
 /** How far back an alert is looked for in its channel. */
 const HISTORY_LIMIT = 100;
@@ -20,6 +21,8 @@ export interface BossNotifierOptions {
   deleteExpired: boolean;
   /** The [OMW] lists (shared with the button handler). */
   presence: AlertPresence;
+  /** Names of the players shown in the alerts. */
+  names?: PlayerNames;
 }
 
 /**
@@ -52,7 +55,8 @@ export class BossNotifier {
     await posting;
   }
 
-  private async announce(spawn: BossSpawned): Promise<Message[]> {
+  private async announce(reported: BossSpawned): Promise<Message[]> {
+    const spawn = (await this.options.names?.nameReporter(reported)) ?? reported;
     const channels = await this.channelsFor(spawn);
     if (channels.length === 0) {
       console.warn(`[boss] No Nemesis channel for ${spawn.server_name} for this report`);
@@ -145,8 +149,9 @@ export class BossNotifier {
       return;
     }
     this.killed.add(event.spawn_id);
+    const named = (await this.options.names?.nameKiller(event)) ?? event;
     for (const alert of await this.alertsOf(event)) {
-      await this.markKilled(alert, event);
+      await this.markKilled(alert, named);
     }
   }
 
@@ -161,8 +166,9 @@ export class BossNotifier {
     const killer = killerOf(event);
     const end = parseBossAlert(alert)?.expiresAt;
     try {
-      const final = bossPresence(withPresence(embed, presence)).toJSON();
-      await alert.edit({ embeds: [killedBossAlert(final, killer, new Date(), this.options.deleteExpired)], components: [askForLootRow(event.spawn_id)] });
+      // Lists nobody could load stay as the alert shows them.
+      const final = known ? bossPresence(await this.options.presence.render(embed, known)).toJSON() : embed;
+      await alert.edit({ embeds: [killedBossAlert(final, killer, new Date(), this.options.deleteExpired)], components: [askForLootRow(event.spawn_id, reporterIdOfAlert(alert))] });
     } catch (error) {
       console.warn(`[boss] Could not mark alert ${alert.id} as killed:`, (error as Error).message);
       return;

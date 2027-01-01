@@ -84,7 +84,7 @@ describe('[Killed] button', () => {
 function alertMessage(onMyWay: string[], onSite: string[] = [], reporterId: string | null = null) {
   const base = (buildSpawnMessage(spawnFixture({ reported_by_discord_user_id: reporterId }), { onMyWay: true }).embeds![0] as { toJSON(): APIEmbed }).toJSON();
   const embed = withPresence(base, { onMyWay, onSite }).toJSON();
-  return { id: 'alert-1', embeds: [{ title: embed.title, toJSON: () => embed }], edit: vi.fn().mockResolvedValue(undefined) };
+  return { id: 'alert-1', components: [], embeds: [{ title: embed.title, toJSON: () => embed }], edit: vi.fn().mockResolvedValue(undefined) };
 }
 
 function presenceIn(payload: { embeds: { toJSON(): APIEmbed }[] }) {
