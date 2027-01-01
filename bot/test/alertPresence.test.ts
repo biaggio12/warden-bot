@@ -124,6 +124,26 @@ describe('AlertPresence', () => {
     expect(presenceOf(write.mock.calls[0]![0].toJSON())).toEqual({ onMyWay: ['1', '2', '3'], onSite: [] });
   });
 
+  it('shows names, and leaves an alert alone when neither it nor the store tells who is on it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const names = { of: vi.fn(async (list: string[]) => Object.fromEntries(list.map((id) => [id, `Player${id}`]))) };
+    const write = vi.fn().mockResolvedValue(undefined);
+    await new AlertPresence(memoryStore(), names).change(alert, embed, omw('1'), write);
+    expect(omwField(write, 0)).toEqual({ name: 'On my way (1)', value: 'Player1' });
+
+    const shown = write.mock.calls[0]![0].toJSON();
+    const load = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue({ onMyWay: ['1'], onSite: [] });
+    const store = { load, save: vi.fn().mockResolvedValue(undefined) };
+    const restarted = new AlertPresence(store, names);
+    await restarted.change(alert, shown, omw('2'), write);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(store.save).not.toHaveBeenCalled();
+
+    // The next click finds the store back.
+    await restarted.change(alert, shown, omw('2'), write);
+    expect(omwField(write, 1)).toEqual({ name: 'On my way (2)', value: 'Player1, Player2' });
+  });
+
   it('keeps the lists of several alerts apart when players click them all at once', async () => {
     const store = memoryStore();
     const board = new AlertPresence(store);

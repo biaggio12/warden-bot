@@ -88,6 +88,13 @@ export class ApiClient {
     return body.recipients;
   }
 
+  /** Names on the website by Discord user id; players without an account (or a name) are left out. */
+  async getPlayerNames(discordUserIds: string[]): Promise<Record<string, string>> {
+    const query = new URLSearchParams({ discord_user_ids: discordUserIds.join(',') });
+    const { players } = await this.request<{ players: { discord_user_id: string; name: string }[] }>('GET', `/internal/player-names?${query}`);
+    return Object.fromEntries(players.map((player) => [player.discord_user_id, player.name]));
+  }
+
   /** The full [OMW] / [No Need] lists of one alert (empty for one nobody clicked). */
   async getPresence(spawnId: string, messageId: string): Promise<Presence> {
     const body = await this.request<{ on_my_way: string[]; on_site: string[] }>('GET', this.presencePath(spawnId, messageId));

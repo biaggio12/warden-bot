@@ -53,6 +53,26 @@ final readonly class PlayerNames
     }
 
     /**
+     * The names of the players with an account that has one; the bot knows the others from Discord.
+     *
+     * @param list<string> $discordUserIds
+     *
+     * @return list<array{discord_user_id: string, name: string}>
+     */
+    public function ofDiscordUsers(array $discordUserIds): array
+    {
+        if ([] === $discordUserIds) {
+            return [];
+        }
+
+        return $this->db->fetchAllAssociative(
+            "SELECT discord_user_id, discord_username AS name FROM users WHERE discord_user_id IN (:ids) AND discord_username <> '' ORDER BY id",
+            ['ids' => $discordUserIds],
+            ['ids' => ArrayParameterType::STRING],
+        );
+    }
+
+    /**
      * @param list<string> $characters
      */
     public static function format(?string $discordUsername, array $characters, int $id): string

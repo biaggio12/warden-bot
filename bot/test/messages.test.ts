@@ -20,6 +20,7 @@ import {
   unixSeconds,
   killedAlert,
   finishedEmbed,
+  reporterIdOfAlert,
 } from '../src/messages.js';
 import { postedAlert, spawnFixture } from './fixtures.js';
 
@@ -33,6 +34,7 @@ function render(options: Parameters<typeof buildSpawnMessage>[1] = {}, overrides
 describe('buildSpawnMessage', () => {
   it.each([
     [{ reported_by_discord_user_id: '42', reported_by_characters: ['Sir Tester', 'Lady_Tester'] }, '<@42> (Sir Tester, Lady\\_Tester)'],
+    [{ reported_by_discord_user_id: '42', reported_by_name: 'Luk_asz', reported_by_characters: ['Sir Tester'] }, 'Luk\\_asz (Sir Tester)'],
     [{ reported_by_characters: [], reported_by_name: 'lukasz' }, 'lukasz'],
     [{ reported_by_characters: ['Sir Tester'] }, 'Sir Tester'],
     [{ reported_by_characters: [] }, 'a player'],
@@ -186,6 +188,19 @@ describe('presence buttons and lists', () => {
 
     const emptied = withPresence(listed, { onMyWay: [], onSite: [] }).toJSON();
     expect(emptied.fields).toHaveLength(embed().fields.length);
+  });
+
+  it('shows players by name, and a mention only for one nobody could name', () => {
+    const listed = withPresence(embed(), { onMyWay: ['111', '222', '333'], onSite: [] }, { '111': 'An_na', '333': '<@999>' }).toJSON();
+
+    expect(listed.fields).toContainEqual({ name: 'On my way (3)', value: 'An\\_na, <@222>, <\u200b@999>' });
+    expect(presenceOf(listed).onMyWay).toEqual(['222']);
+  });
+
+  it.each(['42', null])('tells the reporter (%s) from the [Dead] button, whatever the alert calls them', (id) => {
+    const alert = postedAlert(spawnFixture({ reported_by_discord_user_id: id, reported_by_name: 'Lukasz' }), { onMyWay: true });
+
+    expect(reporterIdOfAlert(alert as never)).toBe(id);
   });
 
   it('keeps a player on at most one list', () => {
