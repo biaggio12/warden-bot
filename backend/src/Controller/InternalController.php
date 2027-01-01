@@ -16,6 +16,7 @@ use App\Repository\CharacterRepository;
 use App\Repository\UserRepository;
 use App\Repository\WardenSpawnPresenceRepository;
 use App\Repository\WardenSpawnRepository;
+use App\Service\PlayerNames;
 use App\Service\SpawnHistory;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Clock\ClockInterface;
@@ -165,12 +166,24 @@ final class InternalController extends AbstractController
         return $this->json(['on_my_way' => $presence->getOnMyWay(), 'on_site' => $presence->getOnSite()]);
     }
 
+    /** What the alerts call the players: `discord_user_ids` separated by commas; those without an account are left out. */
+    #[Route('/player-names', name: 'api_internal_player_names', methods: ['GET'])]
+    public function playerNames(PlayerNames $names, #[MapQueryParameter('discord_user_ids')] string $discordUserIds): JsonResponse
+    {
+        if (1 !== preg_match('/^\d{5,32}(,\d{5,32}){0,99}$/', $discordUserIds)) {
+            return Problem::response(400, 'discord_user_ids must be 1 to 100 Discord user ids separated by commas.');
+        }
+
+        return $this->json(['players' => $names->ofDiscordUsers(explode(',', $discordUserIds))]);
+    }
+
     #[Route('/discord-links', name: 'api_internal_discord_link', methods: ['POST'])]
     public function linkDiscord(
         #[MapRequestPayload] LinkDiscordRequest $payload,
         UserRepository $users,
         EntityManagerInterface $em,
         ClockInterface $clock,
+        BossSpawnRepository $bossSpawns,
     ): JsonResponse {
         $user = $users->findOneByDiscordLinkCode((string) $payload->code);
         if (null === $user || !$user->isDiscordLinkCodeValid($clock->now())) {
@@ -184,6 +197,7 @@ final class InternalController extends AbstractController
 
         $user->linkDiscord((string) $payload->discordUserId);
         $em->flush();
+        $bossSpawns->takeOverGuestReports($user);
 
         return $this->json(['display_name' => $user->getDisplayName(), 'discord_user_id' => $user->getDiscordUserId()]);
     }

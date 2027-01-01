@@ -24,9 +24,9 @@ import {
   parseGoneCustomId,
   parseKillCustomId,
   presenceListOf,
-  presenceOf,
   spawnIdOfPresenceButton,
   reporterIdOfAlert,
+  showsPresence,
   togglePresence,
   type PresenceList,
   type KillTarget,
@@ -187,7 +187,8 @@ export class InteractionHandler {
   private async handleGone(interaction: ButtonInteraction, gone: { spawnId: string; confirm: boolean }): Promise<void> {
     if (!gone.confirm) {
       const reporter = reporterIdOfAlert(interaction.message);
-      const handedOver = !!reporter && presenceOf(interaction.message.embeds[0]?.toJSON()).onSite.includes(reporter);
+      // Nobody but the reporter can be on that list.
+      const handedOver = !!reporter && showsPresence(interaction.message.embeds[0]?.toJSON(), 'onSite');
       if (reporter !== undefined && reporter !== interaction.user.id && !handedOver) {
         await interaction.reply({ content: `⚠️ ${ONLY_THE_REPORTER}`, flags: MessageFlags.Ephemeral });
         return;

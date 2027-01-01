@@ -12,7 +12,7 @@ import {
   type Message,
 } from 'discord.js';
 import type { BossSpawned } from './events.js';
-import { mentionChunks, reporterOf, tibiopediaImageUrl } from './messages.js';
+import { mentionChunks, reporterOf, tibiopediaImageUrl, withReporterId } from './messages.js';
 
 /** Prefixes of the boss alert's buttons; none may match a Warden alert's button. */
 const OMW = 'bomw';
@@ -60,7 +60,7 @@ export function buildBossMessage(spawn: BossSpawned): BaseMessageOptions {
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         button(OMW, spawn.spawn_id).setLabel('OMW').setEmoji('🏃').setStyle(ButtonStyle.Primary),
         button(ON_SITE, spawn.spawn_id).setLabel('On site').setEmoji('📍').setStyle(ButtonStyle.Success),
-        button(DEAD, spawn.spawn_id).setLabel('Dead').setEmoji('☠️').setStyle(ButtonStyle.Danger),
+        button(DEAD, withReporterId(spawn.spawn_id, spawn.reported_by_discord_user_id)).setLabel('Dead').setEmoji('☠️').setStyle(ButtonStyle.Danger),
       ),
     ],
   };

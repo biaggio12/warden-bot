@@ -85,6 +85,7 @@ const interaction = (over: Record<string, unknown>) => {
 };
 const alert = (ephemeral = false) => ({
   flags: { has: (flag: number) => ephemeral && flag === MessageFlags.Ephemeral },
+  components: [],
   embeds: [{ toJSON: () => ({ fields: [{ name: 'Reported by', value: `<@${REPORTER}> (Sir)` }] }) }],
   edit: vi.fn(async (_: any) => undefined),
 });

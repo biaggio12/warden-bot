@@ -2,6 +2,8 @@ import { ChannelType, Collection, DiscordAPIError } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AlertChannels } from '../src/alertChannels.js';
 import { AlertPresence } from '../src/alertPresence.js';
+import { reporterIdOfAlert } from '../src/messages.js';
+import { PlayerNames } from '../src/playerNames.js';
 import { ApiError, type ApiClient, type Boss } from '../src/api.js';
 import { BossButtons } from '../src/bossButtons.js';
 import { parseBossAlert, parseBossButton, rolesOfBoss } from '../src/bossMessages.js';
@@ -170,7 +172,7 @@ describe('BossNotifier', () => {
     await notifier.onKilled(killed);
 
     expect(alert.embeds[0].title).toBe('💀 Ferumbras');
-    expect(alert.components.flatMap((row: any) => row.components.map((c: any) => c.customId))).toEqual([`lask|${ID}`]);
+    expect(alert.components.flatMap((row: any) => row.components.map((c: any) => c.customId))).toEqual([`lask|${ID}|7`]);
     expect(alert.reply).toHaveBeenCalledTimes(1);
     expect(alert.reply.mock.calls[0][0].allowedMentions).toEqual({ parse: [], users: ['42'], repliedUser: false });
     expect(alert.delete).not.toHaveBeenCalled();
@@ -195,6 +197,20 @@ describe('BossNotifier', () => {
     expect(alert.reply.mock.calls[0][0].content).toContain('<@42>');
     await vi.advanceTimersByTimeAsync(30 * 60_000);
     expect(alert.delete).toHaveBeenCalled();
+  });
+
+  it('shows the reporter and the killer by name, and still knows who may ask for the loot', async () => {
+    const names = new PlayerNames({ getPlayerNames: async () => ({ '7': 'Site', '8': 'Killer' }) }, null);
+    const { notifier, sent } = setup({ names });
+    await notifier.onSpawned(boss({ reported_by_discord_user_id: '7', reported_by_name: null, reported_by_characters: [] }));
+    const reporter = () => sent[0].embeds[0].toJSON().fields.find((f: { name: string }) => f.name === 'Reported by').value;
+    expect(reporter()).toBe('Site');
+
+    await notifier.onKilled({ ...killed, killed_by_discord_user_id: '8', killed_by_name: null });
+
+    expect(reporter()).toBe('Site');
+    expect(sent[0].embeds[0].toJSON().description).toContain('reported by **Killer**');
+    expect(reporterIdOfAlert(sent[0])).toBe('7');
   });
 
   it('tells the players the store knows after a restart, not only those the alert names', async () => {
@@ -386,7 +402,7 @@ describe('tagging a boss in a Nemesis channel', () => {
   const message = (role: string, { channel = 'nemesis-monza', bot = false } = {}, choose: (options: any) => Promise<unknown> = async () => undefined) => {
     const reply = { delete: vi.fn(async () => undefined), awaitMessageComponent: vi.fn(choose) };
     return {
-      author: { id: '7', bot },
+      author: { id: '7', displayName: 'Lukasz', bot },
       webhookId: null,
       guildId: 'guild-1',
       inGuild: () => true,
@@ -396,6 +412,7 @@ describe('tagging a boss in a Nemesis channel', () => {
       prompt: reply,
     };
   };
+  const reporter = { id: '7', name: 'Lukasz' };
   const report = { boss_id: 24, server_name: 'Monza', location_description: null, additional_info: null, discord_guild_id: 'guild-1', role_tagged: true };
 
   it('reports it', async () => {
@@ -404,7 +421,7 @@ describe('tagging a boss in a Nemesis channel', () => {
     await handler.handle(message('Throneroom - Dracola') as never);
     await handler.handle(message('Dracola & Tyrn') as never); // which one?
 
-    expect(api.reportBoss.mock.calls).toEqual([['7', report], ['7', report]]);
+    expect(api.reportBoss.mock.calls).toEqual([[reporter, report], [reporter, report]]);
   });
 
   it('ignores other channels, other roles, bots and bosses already reported', async () => {
@@ -429,7 +446,7 @@ describe('tagging a boss in a Nemesis channel', () => {
     await handler.handle(m as never);
 
     expect(stranger.reply).toHaveBeenCalled();
-    expect(api.reportBoss).toHaveBeenCalledWith('7', { ...report, boss_id: 25, location_description: 'Vandura Wyrm Cave' });
+    expect(api.reportBoss).toHaveBeenCalledWith(reporter, { ...report, boss_id: 25, location_description: 'Vandura Wyrm Cave' });
     expect(m.prompt.delete).toHaveBeenCalled();
   });
 
@@ -437,15 +454,15 @@ describe('tagging a boss in a Nemesis channel', () => {
     const { api, handler } = mentions();
     await handler.handle(message('Tyrn', {}, async () => Promise.reject(new Error('time'))) as never);
 
-    expect(api.reportBoss).toHaveBeenCalledWith('7', { ...report, boss_id: 25 });
+    expect(api.reportBoss).toHaveBeenCalledWith(reporter, { ...report, boss_id: 25 });
   });
 
-  it('tells a player without a linked account what to do', async () => {
+  it('tells the player why a report was refused', async () => {
     const { api, handler } = mentions();
-    api.getActiveBosses.mockRejectedValue(new ApiError(401, { code: 'discord_not_linked' }));
+    api.reportBoss.mockRejectedValue(new ApiError(429, { detail: 'You can send at most 5 boss reports in 5 minutes.', code: 'report_limit' }));
     const m = message('Dracola');
     await handler.handle(m as never);
 
-    expect((m.reply.mock.calls[0]![0] as { content: string }).content).toContain('link your Discord account first: http://web');
+    expect((m.reply.mock.calls[0]![0] as { content: string }).content).toContain('at most 5 boss reports');
   });
 });

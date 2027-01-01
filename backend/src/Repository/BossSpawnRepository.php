@@ -6,6 +6,7 @@ use App\Entity\BossSpawn;
 use App\Entity\User;
 use App\Enum\WardenSpawnStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\Uid\Uuid;
 
@@ -42,39 +43,42 @@ class BossSpawnRepository extends ServiceEntityRepository
         return $qb->getQuery()->getResult();
     }
 
-    /** @return list<BossSpawn> the player's reports since `$since`, newest first */
-    public function findRecentOf(User $reporter, \DateTimeImmutable $since): array
+    /**
+     * @param User|string $reporter the Discord user id of a player without an account
+     *
+     * @return list<BossSpawn> the player's reports since `$since`, newest first
+     */
+    public function findRecentOf(User|string $reporter, \DateTimeImmutable $since): array
     {
-        return $this->createQueryBuilder('s')
+        return $this->since($reporter, $since)
             ->addSelect('b')
             ->join('s.boss', 'b')
-            ->where('s.reportedBy = :reporter')
-            ->andWhere('s.createdAt > :since')
-            ->setParameter('reporter', $reporter)
-            ->setParameter('since', $since)
             ->orderBy('s.createdAt', 'DESC')
             ->getQuery()
             ->getResult();
     }
 
-    /**
-     * When the player's boss reports since `$since` were made, oldest first (for the report limit).
-     *
-     * @return list<\DateTimeImmutable>
-     */
-    public function reportTimesSince(User $reporter, \DateTimeImmutable $since): array
+    /** How many bosses the player has reported since `$since` (for the report limit). */
+    public function countSince(User|string $reporter, \DateTimeImmutable $since): int
     {
-        $rows = $this->createQueryBuilder('s')
-            ->select('s.createdAt')
-            ->where('s.reportedBy = :reporter')
+        return (int) $this->since($reporter, $since)->select('COUNT(s.id)')->getQuery()->getSingleScalarResult();
+    }
+
+    private function since(User|string $reporter, \DateTimeImmutable $since): QueryBuilder
+    {
+        return $this->createQueryBuilder('s')
+            ->where($reporter instanceof User ? 's.reportedBy = :reporter' : 's.guestDiscordUserId = :reporter')
             ->andWhere('s.createdAt > :since')
             ->setParameter('reporter', $reporter)
-            ->setParameter('since', $since)
-            ->orderBy('s.createdAt', 'ASC')
-            ->getQuery()
-            ->getArrayResult();
+            ->setParameter('since', $since);
+    }
 
-        return array_map(static fn (array $row): \DateTimeImmutable => $row['createdAt'], $rows);
+    /** A player who has just linked Discord gets the reports they made there without an account. */
+    public function takeOverGuestReports(User $user): void
+    {
+        $this->getEntityManager()->createQuery(
+            'UPDATE '.BossSpawn::class.' s SET s.reportedBy = :user, s.guestDiscordUserId = NULL, s.guestDiscordName = NULL WHERE s.guestDiscordUserId = :discord',
+        )->execute(['user' => $user, 'discord' => $user->getDiscordUserId()]);
     }
 
     /**

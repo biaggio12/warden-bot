@@ -291,6 +291,22 @@ final class BossLootApiTest extends ApiTestCase
         self::assertSame([[], [$drops]], [$internal['boss_channels'], array_column($internal['loot_channels'], 'channel_id')]);
     }
 
+    public function testAReporterWithoutAnAccountAsksToo(): void
+    {
+        $boss = $this->em->getRepository(Boss::class)->findOneBy(['name' => 'Ferumbras']);
+        $spawn = new BossSpawn($boss, 'Monza', null, null, new \DateTimeImmutable('-1 hour'), guestDiscordUserId: self::CARL, guestDiscordName: 'Carl');
+        $this->em->persist($spawn);
+        $this->em->flush();
+        $id = $spawn->getId()->toRfc4122();
+        $reports = fn (string $by): array => array_column($this->requestJson('GET', "/api/v1/internal/boss-loot?discord_user_id=$by", token: self::BOT_TOKEN)['reports'], 'spawn_id');
+
+        self::assertSame([[$id], []], [$reports(self::CARL), $reports(self::ANNA)]);
+        $this->ask($id, self::ANNA);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame(self::CARL, $this->ask($id, self::CARL)['reported_by_discord_user_id']);
+        self::assertResponseStatusCodeSame(201);
+    }
+
     /** Two alerts: Anna and the reporter on site on one, Bob on the other; Carl only on the way. */
     private function deadBoss(): string
     {
