@@ -261,28 +261,21 @@ final class BossRoleApiTest extends ApiTestCase
         self::assertSame([self::ANNA, self::BOB], $this->bot($due, 'auto-remind', [])['notify']);
     }
 
-    public function testPlayersWithoutLootOrNotThereAreNotMissing(): void
+    public function testEarlierAnswersWithoutAScreenshotStayAndCanBeAskedAgain(): void
     {
         $id = $this->loot('-25 hours');
-        $answer = fn (string $player, string $answer): array => $this->bot($id, 'decline', ['discord_user_id' => $player, 'answer' => $answer]);
+        $this->bot($id, 'decline', ['discord_user_id' => self::ANNA, 'answer' => 'NO_LOOT']);
+        self::assertResponseStatusCodeSame(404, 'a screenshot is always required');
 
-        $answer(self::ANNA, 'NO_LOOT');
-        self::assertSame(['ABSENT'], array_column(\array_slice($answer(self::BOB, 'ABSENT')['loot']['players'], 1), 'status'));
+        // Saved while [No loot] and [I wasn't there] were still offered.
+        $this->em->getConnection()->executeStatement("UPDATE loot_requests SET players = REPLACE(players::text, 'WAITING', 'NO_LOOT')::json WHERE spawn_id = :id", ['id' => $id]);
+        $this->em->clear();
         self::assertSame([], $this->state()['reports']);
-        $answer(self::ADMIN, 'ABSENT');
-        self::assertResponseStatusCodeSame(409, 'not on the list');
-        $answer(self::ANNA, 'EXCUSED');
-        self::assertResponseStatusCodeSame(422);
-
-        $this->screenshot($id, self::ANNA);
-        self::assertResponseIsSuccessful('found one after all');
-        $answer(self::ANNA, 'NO_LOOT');
-        self::assertResponseStatusCodeSame(409);
 
         $this->reporter = $this->em->find(User::class, $this->reporter->getId());
         $this->reporter->linkDiscord('300000000000000008');
         $this->em->flush();
-        self::assertSame([self::BOB], $this->bot($id, 'players', ['discord_user_id' => '300000000000000008', 'add' => [self::BOB => 'Bob']])['notify'], 'the reporter insists');
+        self::assertSame([self::BOB], $this->bot($id, 'players', ['discord_user_id' => '300000000000000008', 'add' => [self::BOB => 'Bob']])['notify'], 'asked again');
     }
 
     public function testCountsHowOftenPlayersAnswer(): void

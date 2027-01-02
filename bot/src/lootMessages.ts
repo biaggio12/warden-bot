@@ -21,7 +21,7 @@ import { withReporterId } from './messages.js';
 export interface LootPlayer {
   discord_user_id: string;
   name: string | null;
-  /** NO_LOOT / ABSENT: what they answered; EXCUSED: let off by an admin. */
+  /** NO_LOOT / ABSENT: answers from before a screenshot was always required; EXCUSED: let off by an admin. */
   status: 'WAITING' | 'SENT' | 'NO_LOOT' | 'ABSENT' | 'EXCUSED';
   /** The bot could not send them the private reminder. */
   dm_failed: boolean;
@@ -48,8 +48,9 @@ const ACTIONS = {
   lask: 'ask',
   lremind: 'remind',
   lshot: 'add',
-  lnone: 'noLoot',
-  laway: 'absent',
+  // [No loot] and [I wasn't there], still under messages sent before they were removed.
+  lnone: 'retired',
+  laway: 'retired',
   lform: 'submit',
   lplus: 'addPlayers',
   lminus: 'removePlayers',
@@ -81,11 +82,7 @@ export function askForLootRow(spawnId: string, reporterId?: string | null): Acti
 
 /** The same place once the reporter asked. */
 export function addScreenshotRow(spawnId: string): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    addButton(spawnId),
-    new ButtonBuilder().setCustomId(id('lnone', spawnId)).setLabel('No loot').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(id('laway', spawnId)).setLabel("I wasn't there").setStyle(ButtonStyle.Secondary),
-  );
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(addButton(spawnId));
 }
 
 /** Whether the player may still add one: in time, or late while theirs is missing. */
@@ -112,7 +109,7 @@ export function bossRoleMessage(change: BossRoleChanged, guildName: string): Bas
   return {
     content:
       `🚫 An admin took your access to ${where}, because your loot screenshot is missing. ` +
-      `You get it back by itself once you add ${change.owed.length > 1 ? `all ${change.owed.length} missing ones` : 'it'}. Had no loot, or were not there? Tell an admin.`,
+      `You get it back by itself once you add ${change.owed.length > 1 ? `all ${change.owed.length} missing ones` : 'it'}. No loot? Add a screenshot anyway. Were not there? Tell an admin.`,
     components: rows,
   };
 }
@@ -150,7 +147,7 @@ export function screenshotForm(spawnId: string): ModalBuilder {
     .addLabelComponents(
       new LabelBuilder()
         .setLabel('Screenshots')
-        .setDescription(`Up to ${MAX_SCREENSHOTS} pictures, 10 MB each. They replace any you added before.`)
+        .setDescription(`Up to ${MAX_SCREENSHOTS} pictures, 20 MB each. They replace any you added before.`)
         .setFileUploadComponent(new FileUploadBuilder().setCustomId(UPLOAD_FIELD).setMinValues(1).setMaxValues(MAX_SCREENSHOTS).setRequired(true)),
     );
 }
@@ -160,18 +157,18 @@ const titleOf = (report: LootReport) => `**${escapeMarkdown(report.boss)}** · $
 /** The private reminder to a player. Private messages name the Discord server, not the world: each server plays one. It says where the picture goes: that channel is public. */
 export function lootReminderMessage(report: LootReport, channel: { id: string; guild: { name: string } }): BaseMessageOptions {
   const until = report.loot ? ` You can add it until ${time(new Date(report.loot.expires_at), TimestampStyles.ShortDateTime)}.` : '';
-  const stake = report.role_at_stake ? '\n⚠️ If you do not answer by then, an admin may take your access to the boss channels.' : '';
+  const stake = report.role_at_stake ? '\n⚠️ If it is not there by then, an admin may take your access to the boss channels.' : '';
   return {
     content:
       `⏰ Reminder: a screenshot of your loot is still missing: **${escapeMarkdown(report.boss)}**, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}.\n` +
-      `${report.reported_by_discord_user_id ? `<@${report.reported_by_discord_user_id}>, who reported the boss,` : 'The player who reported the boss'} is asking. It will be posted in <#${channel.id}> on **${escapeMarkdown(channel.guild.name)}**.${until}${stake}`,
+      `${report.reported_by_discord_user_id ? `<@${report.reported_by_discord_user_id}>, who reported the boss,` : 'The player who reported the boss'} is asking. Add one even if you got no loot. It will be posted in <#${channel.id}> on **${escapeMarkdown(channel.guild.name)}**.${until}${stake}`,
     components: [addScreenshotRow(report.spawn_id)],
   };
 }
 
 /** The headline in the loot channel, before the pings; also for those nobody listed. */
 export function lootChannelHeadline(report: LootReport, reminder = false): string {
-  return `${reminder ? '⏰ Reminder, loot still wanted' : '📸 Loot wanted'}: ${titleOf(report)}, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}. Were you there? Add your screenshot.`;
+  return `${reminder ? '⏰ Reminder, loot still wanted' : '📸 Loot wanted'}: ${titleOf(report)}, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}. Were you there? Add your screenshot, even if you got no loot.`;
 }
 
 /** The text above a player's pictures. */

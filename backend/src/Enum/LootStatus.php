@@ -7,9 +7,9 @@ enum LootStatus: string
 {
     case Waiting = 'WAITING';
     case Sent = 'SENT';
-    /** The player says they got nothing worth a picture. */
+    /** The player said they got nothing worth a picture. No longer offered: kept for older requests. */
     case NoLoot = 'NO_LOOT';
-    /** The player says they were not there. */
+    /** The player said they were not there. No longer offered, like NoLoot. */
     case Absent = 'ABSENT';
     /** Let off by an admin. */
     case Excused = 'EXCUSED';

@@ -3,14 +3,12 @@
 namespace App\Controller;
 
 use App\Dto\LootActorRequest;
-use App\Dto\LootDeclineRequest;
 use App\Dto\LootPlayersRequest;
 use App\Dto\LootScreenshotRequest;
 use App\Dto\LootUnreachableRequest;
 use App\Entity\BossSpawn;
 use App\Entity\LootRequest;
 use App\Entity\User;
-use App\Enum\LootStatus;
 use App\Http\DateWindow;
 use App\Http\Json;
 use App\Http\Problem;
@@ -198,15 +196,6 @@ final class InternalLootController extends AbstractController
     public function autoRemind(string $id): JsonResponse
     {
         return $this->change($this->spawn($id), static fn (LootRequest $request): array => ['notify' => $request->remind()]);
-    }
-
-    /** A player has no screenshot to add: no loot, or they were not there. */
-    #[Route('/{id}/decline', name: 'api_internal_loot_decline', methods: ['POST'])]
-    public function decline(string $id, #[MapRequestPayload] LootDeclineRequest $payload): JsonResponse
-    {
-        return $this->change($this->spawn($id), static fn (LootRequest $request): array|JsonResponse => $request->decline((string) $payload->discordUserId, LootStatus::from((string) $payload->answer))
-            ? []
-            : Problem::response(409, 'Nobody is waiting for your screenshot of this boss.'));
     }
 
     #[Route('/{id}/unreachable', name: 'api_internal_loot_unreachable', methods: ['POST'])]

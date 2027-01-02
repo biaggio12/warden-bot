@@ -280,7 +280,7 @@ export interface HistoryPage {
 export interface LootList {
   open: boolean;
   expires_at: string;
-  /** NO_LOOT / ABSENT: what the player answered; EXCUSED: let off by an admin. */
+  /** NO_LOOT / ABSENT: answers from before a screenshot was always required; EXCUSED: let off by an admin. */
   players: { discord_user_id: string; name: string | null; status: 'WAITING' | 'SENT' | 'NO_LOOT' | 'ABSENT' | 'EXCUSED'; dm_failed: boolean; reminded: boolean; message_url: string | null }[];
 }
 

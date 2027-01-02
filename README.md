@@ -58,7 +58,7 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   Nemesis (94 bossy z `backend/data/nemesis.json`, bez questowych). Zgłoszeniem jest też oznaczenie roli bossa
   (`@Dracola`) na kanale Nemesis, także przez gracza bez połączonego konta: strona pokazuje wtedy jego nazwę z Discorda, a gdy później połączy konto, jego zgłoszenia przechodzą na nie. Każdy boss ma w tym pliku swoje miejsca (`spots`), więc lokalizacji nie
   trzeba podawać; gdy miejsc jest kilka, strona i bot pytają o wybór. Alert idzie na osobny kanał `#nemesis-<świat>`
-  (`NEMESIS_CHANNEL_PREFIX`, albo kanał wybrany w Players → „Discord Nemesis channels”) i pinguje rolę bossa na danym serwerze: o jego nazwie (np. „Dracola”, wielkość liter bez znaczenia),
+  (`NEMESIS_CHANNEL_PREFIX`, albo kanał wybrany w Players → Nemesis → „Discord Nemesis channels”) i pinguje rolę bossa na danym serwerze: o jego nazwie (np. „Dracola”, wielkość liter bez znaczenia),
   a gdy takiej nie ma, rolę z jego nazwą w środku (np. „Bank-Carlin Robby The Reckless”).
   Gdy serwer nie ma żadnej z nich, pingowane są role z `DISCORD_NEMESIS_ROLE_IDS` (ID po przecinku; puste = bez pingu).
   Zgłoszenie przez oznaczenie roli wysyła sam embed, bez drugiego pingu. Pod alertem są przyciski `[OMW]`, `[On site]` i `[Dead]`.
@@ -68,17 +68,18 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   panel *Reports* gracza w zakładce *Players*.
 - **Screeny z loota:** gdy boss padnie, pod alertem pojawia się `[Ask for loot]` (tylko dla zgłaszającego; to samo robi
   `/loot`, także gdy alert już zniknął, do 48 godzin od zgłoszenia). Bot pinguje wszystkich z listy `[On site]` na `#loot-<świat>`, z przyciskiem
-  `[Add screenshot]`, a dodane obrazki (do 5, po 10 MB) wrzuca po cichu (bez powiadomień, jak `@silent`) na ten sam kanał (`LOOT_CHANNEL_PREFIX`,
-  albo kanał wybrany w Players → „Discord loot channels”). Z przycisku mogą skorzystać też
+  `[Add screenshot]`, a dodane obrazki (do 5, po 20 MB) wrzuca po cichu (bez powiadomień, jak `@silent`) na ten sam kanał (`LOOT_CHANNEL_PREFIX`,
+  albo kanał wybrany w Players → Nemesis → „Discord loot channels”). Z przycisku mogą skorzystać też
   ci, których nie było na liście. DM wysyła dopiero przypomnienie; gdy nie dojdzie, bot pinguje gracza jeszcze raz na kanale. `/loot` pokazuje zgłaszającemu, kogo brakuje, i pozwala przypomnieć (raz na osobę)
-  oraz dodać lub usunąć graczy (do 50). Tę samą listę widzą w historii bossów na stronie zgłaszający i admini; mają tam też przycisk `Remind`. W zakładce *Players* admini mają sekcję „Missing loot screenshots”: kto po 24 godzinach od prośby nadal nie dodał screena (ostatnie 7 dni) i jak często się to zdarza (ostatnie 30 dni).
-  Obok `[Add screenshot]` są `[No loot]` i `[I wasn't there]`: taki gracz nie jest liczony jako brakujący. Kto nie odpowie w 24 godziny, dostaje DM z przypomnieniem automatycznie.
-- **Kto widzi bossy na stronie:** aktywne bossy, historię i statystyki Nemesis widzą tylko gracze z jedną z rang wybranych w *Players → „Who sees Nemesis bosses”*
+  oraz dodać lub usunąć graczy (do 50). Tę samą listę widzą w historii bossów na stronie zgłaszający i admini; mają tam też przycisk `Remind`. W *Players → Nemesis* admini mają sekcję „Missing loot screenshots”: kto po 24 godzinach od prośby nadal nie dodał screena (ostatnie 7 dni) i jak często się to zdarza (ostatnie 30 dni).
+  Screen jest wymagany zawsze, także gdy gracz nie dostał loota; kogo nie było, tego zgłaszający usuwa z listy albo odpuszcza mu admin. Kto nie doda screena w 24 godziny, dostaje DM z przypomnieniem automatycznie.
+- **Kto widzi bossy na stronie:** aktywne bossy, historię i statystyki Nemesis widzą tylko gracze z jedną z rang wybranych w *Players → Nemesis → „Who sees Nemesis bosses”*
   (admin wybiera je z listy rang serwera, może dodać kilka; wystarczy jedna i działa dla wszystkich światów) oraz admini i moderatorzy. Dopóki żadnej nie wybrano, widzi je tylko
   obsługa. Zgłaszać na stronie może każdy z połączonym Discordem; bez rangi nie można jednak zgłosić bossa, który jest już aktywny na tym świecie. Zmiana rangi na Discordzie działa po około minucie.
+- **Panel *Players*:** ma trzy części: *General* (konta, komunikat o przerwie bota, historia działań), *Warden* (kanały alertów, pojedynki, kliknięcia Dead) i *Nemesis* (brakujące screeny, kto widzi bossy, rangi, kanały bossów i loota).
 - **Moderatorzy:** mają cały panel *Players*, z takimi samymi opcjami jak admini (także kanały, rangi, usuwanie kont i nadawanie rangi moderatora). Nie mogą tylko zmieniać kont adminów
   i innych moderatorów. Komendy i wiadomości na Discordzie dla adminów (`/maintenance`, cudze prośby w `/loot`, codzienny DM) dalej zależą od `ADMIN_DISCORD_IDS`.
-- **Rangi do bossów:** w *Players → „Discord boss roles”* admin wybiera dla każdego serwera i świata rangę, która otwiera kanały z bossami. Gdy po 48 godzinach
+- **Rangi do bossów:** w *Players → Nemesis → „Discord boss roles”* admin wybiera dla każdego serwera i świata rangę, która otwiera kanały z bossami. Gdy po 48 godzinach
   brakuje screena, admin może ją zabrać (`Take role`) albo odpuścić (`Excuse`); bot sam nikomu jej nie zabiera. Gracz dostaje DM i odzyskuje rangę automatycznie po
   dodaniu wszystkich zaległych screenów z tego świata (także po terminie), albo gdy admin kliknie `Give back`. Wszystko trafia do *Admin history*. Bot potrzebuje uprawnienia
   *Manage Roles*, a jego rola musi być nad rangą do bossów. O porze podsumowania (`DISCORD_SUMMARY_TIME`) admini (`ADMIN_DISCORD_IDS`) dostają DM z listą nowych zaległości.
@@ -178,7 +179,7 @@ pierwszy alfabetycznie, jak w formularzu web). Zgłoszenie działa jak to z apli
 pojawia się na kanale.
 
 Przed wgraniem nowej wersji admin może wysłać `/maintenance start [minutes] [message]` (albo kliknąć
-„Post "bot down"” w zakładce Players → „Bot maintenance notice”): bot wrzuca na wszystkie kanały alertów,
+„Post "bot down"” w zakładce Players → General → „Bot maintenance notice”): bot wrzuca na wszystkie kanały alertów,
 na wszystkich serwerach, embed „🛠️ Bot update in progress” z przybliżoną godziną powrotu i opcjonalną
 notatką. Po wdrożeniu `/maintenance end [message]` (albo „Post "bot is back"”) ogłasza „✅ Bot is back”.
 Komendy mogą użyć tylko konta z `ADMIN_DISCORD_IDS` (te same co admini strony), a Discord pokazuje ją
@@ -190,7 +191,7 @@ Gdy bot jest na kilku serwerach Discord, zgłoszenie z `/warden` trafia tylko na
 komendy. Zgłoszenie z aplikacji trafia na serwery, na których jest zgłaszający. Jeśli zgłaszający nie ma
 podpiętego Discorda, alert idzie na wszystkie serwery z kanałem `#wardens-<świat>`.
 
-Kanał alertów można też wybrać na stronie: admin w zakładce Players → „Discord alert channels” widzi
+Kanał alertów można też wybrać na stronie: admin w zakładce Players → Warden → „Discord alert channels” widzi
 serwery bota z ich kanałami tekstowymi (pobranymi przez API Discorda tokenem bota) i dla każdego świata
 wybiera kanał z listy. Wybór jest zapisany po ID kanału (tabela `alert_channels`), więc kanał może mieć
 dowolną nazwę i zmiana nazwy niczego nie psuje. Na serwerze, na którym świat ma wybrany kanał, alerty

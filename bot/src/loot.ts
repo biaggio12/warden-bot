@@ -33,8 +33,8 @@ import { chunkMentions, mentionChunks, reporterIdOfAlert } from './messages.js';
 import { ignoreUnknownMessage } from './notifier.js';
 import { UserError } from './reportCommand.js';
 
-/** What Discord lets a bot upload to a server without boosts. */
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+/** Discord takes this from a bot also on a server without boosts (tried in January 2027). */
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 /**
  * Makes Discord answer a repeated send with the message it already has: discord.js sends
@@ -79,10 +79,12 @@ export class LootDesk {
       } else if (action === 'add') {
         // A form has to be the first answer, so whether it is still open is checked when it comes back.
         await interaction.showModal(screenshotForm(spawnId));
-      } else if (action === 'noLoot' || action === 'absent') {
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const report = await this.api.declineLoot(spawnId, interaction.user.id, action === 'noLoot' ? 'NO_LOOT' : 'ABSENT');
-        await interaction.editReply(`👍 Noted for ${report.boss}: ${action === 'noLoot' ? 'no loot' : 'you were not there'}. You can still add a screenshot if that changes.`);
+      } else if (action === 'retired') {
+        await interaction.reply({
+          content: '📸 A screenshot is always needed now, even if you got no loot. If you were not there, ask the player who reported the boss to remove you from the list, or tell an admin.',
+          components: [addScreenshotRow(spawnId)],
+          flags: MessageFlags.Ephemeral,
+        });
       } else if (action === 'remind') {
         await interaction.deferUpdate();
         await interaction.editReply(lootPanel(await this.remindMissing(spawnId, interaction.user.id), interaction.user.id));
@@ -289,7 +291,7 @@ function checkFiles(files: Pick<Attachment, 'contentType' | 'size' | 'name'>[]):
       throw new UserError(`${file.name} is not a picture.`);
     }
     if (file.size > MAX_FILE_BYTES) {
-      throw new UserError(`${file.name} is too big, 10 MB at most.`);
+      throw new UserError(`${file.name} is too big, 20 MB at most.`);
     }
   }
 }

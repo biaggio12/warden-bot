@@ -70,11 +70,12 @@ describe('PlayersPage', () => {
     });
     vi.mocked(endpoints.admin.missingLoot).mockResolvedValue({ reports: [late('a'), late('b')], taken_roles: [], players: [] });
     const { unmount } = renderPage();
-    expect(await screen.findByText('1 player')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('radio', { name: 'Nemesis (1 late)' }));
+    expect(screen.getByText('1 player')).toBeInTheDocument();
     unmount();
 
     renderPage(false);
-    expect(await screen.findByText('1 player')).toBeInTheDocument();
+    expect(await screen.findByText('1 player')).toBeInTheDocument(); // the view is remembered
   });
 
   it('filters by e-mail, Discord name or character', async () => {
@@ -192,14 +193,16 @@ describe('PlayersPage', () => {
     await userEvent.click(accounts);
     expect(accounts).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: 'Registered players' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Warden' }));
     const duels = screen.getByRole('button', { name: 'Duels' });
     expect(duels).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(duels);
 
     unmount();
     renderPage();
+    expect(await screen.findByRole('button', { name: 'Duels' })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(screen.getByRole('radio', { name: 'General' }));
     expect(await screen.findByRole('button', { name: 'Accounts' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByRole('button', { name: 'Duels' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('sums up what needs a look and opens the details', async () => {
@@ -220,8 +223,8 @@ describe('PlayersPage', () => {
     await user.click(screen.getByRole('button', { name: 'Show everyone' }));
     expect(within(screen.getByRole('region', { name: 'Registered players' })).getAllByRole('listitem')).toHaveLength(3);
 
-    // A closed section opens when its flag is clicked.
-    expect(screen.getByRole('button', { name: 'Dead clicks' })).toHaveAttribute('aria-expanded', 'false');
+    // A flag opens its section, also a closed one in another view.
+    expect(screen.queryByRole('button', { name: 'Dead clicks' })).not.toBeInTheDocument();
     await user.click(within(summary).getByRole('button', { name: '2 flagged Dead click pairs' }));
     expect(screen.getByRole('button', { name: 'Dead clicks' })).toHaveAttribute('aria-expanded', 'true');
   });
@@ -395,11 +398,17 @@ describe('PlayersPage', () => {
       expect(screen.getByRole('button', { name: tool })).toBeInTheDocument();
     }
     await userEvent.click(manage[0]!);
-    for (const section of ['Missing loot screenshots', 'Discord alert channels', 'Who sees Nemesis bosses', 'Discord boss roles', 'Bot maintenance notice']) {
-      expect(screen.getByText(section)).toBeInTheDocument();
+    for (const [view, sections] of [
+      ['Warden', ['Discord alert channels', 'Duels', 'Dead clicks']],
+      ['Nemesis', ['Missing loot screenshots', 'Who sees Nemesis bosses', 'Discord boss roles', 'Discord Nemesis channels', 'Discord loot channels']],
+      ['General', ['Accounts', 'Bot maintenance notice', 'Admin history']],
+    ] as const) {
+      await userEvent.click(screen.getByRole('radio', { name: view }));
+      expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(sections);
     }
 
-    for (const staff of [manage[1]!, manage[2]!]) {
+    const again = screen.getAllByRole('button', { name: 'Manage' }); // the list was built anew
+    for (const staff of [again[1]!, again[2]!]) {
       await userEvent.click(staff);
       expect(screen.getByText('Only admins can change admin and moderator accounts.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Block' })).not.toBeInTheDocument();

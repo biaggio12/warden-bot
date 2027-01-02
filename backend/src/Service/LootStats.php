@@ -8,7 +8,7 @@ use Psr\Clock\ClockInterface;
 
 /**
  * How reliably players add their loot screenshots. Counted are the bosses with an answer
- * (a screenshot, or no loot) and those whose time ran out without one.
+ * (a screenshot, or "no loot" from when that was still offered) and those whose time ran out without one.
  */
 final readonly class LootStats
 {
