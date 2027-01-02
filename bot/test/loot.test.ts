@@ -292,6 +292,7 @@ describe('a player’s screenshot', () => {
 
     const modal = i.showModal.mock.calls[0][0].toJSON();
     expect(modal.custom_id).toBe(`lform|${ID}`);
+    expect(modal.components[0].component).toMatchObject({ min_values: 1, max_values: 1 }); // a boss gives one screenshot
     expect(i.deferReply).not.toHaveBeenCalled();
   });
 

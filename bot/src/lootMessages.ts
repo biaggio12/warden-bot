@@ -138,7 +138,6 @@ export function lateLootMessage(reports: LootReport[], websiteUrl: string, guild
 }
 
 export const UPLOAD_FIELD = 'shots';
-export const MAX_SCREENSHOTS = 5;
 
 export function screenshotForm(spawnId: string): ModalBuilder {
   return new ModalBuilder()
@@ -146,9 +145,9 @@ export function screenshotForm(spawnId: string): ModalBuilder {
     .setTitle('Your loot')
     .addLabelComponents(
       new LabelBuilder()
-        .setLabel('Screenshots')
-        .setDescription(`Up to ${MAX_SCREENSHOTS} pictures, 20 MB each. They replace any you added before.`)
-        .setFileUploadComponent(new FileUploadBuilder().setCustomId(UPLOAD_FIELD).setMinValues(1).setMaxValues(MAX_SCREENSHOTS).setRequired(true)),
+        .setLabel('Screenshot')
+        .setDescription('One picture, up to 20 MB. It replaces the one you added before.')
+        .setFileUploadComponent(new FileUploadBuilder().setCustomId(UPLOAD_FIELD).setMinValues(1).setMaxValues(1).setRequired(true)),
     );
 }
 
@@ -171,7 +170,7 @@ export function lootChannelHeadline(report: LootReport, reminder = false): strin
   return `${reminder ? '⏰ Reminder, loot still wanted' : '📸 Loot wanted'}: ${titleOf(report)}, ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}. Were you there? Add your screenshot, even if you got no loot.`;
 }
 
-/** The text above a player's pictures. */
+/** The text above a player's picture. */
 export function screenshotCaption(report: LootReport, player: { id: string; name: string }): string {
   return `${titleOf(report)} · ${time(new Date(report.killed_at), TimestampStyles.ShortDateTime)}\nLoot of **${escapeMarkdown(player.name)}** (<@${player.id}>)`;
 }

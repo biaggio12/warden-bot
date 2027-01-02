@@ -68,7 +68,7 @@ którym ten potwór jest jeszcze potrzebny. Potwora da się odhaczyć jednym kli
   panel *Reports* gracza w zakładce *Players*.
 - **Screeny z loota:** gdy boss padnie, pod alertem pojawia się `[Ask for loot]` (tylko dla zgłaszającego; to samo robi
   `/loot`, także gdy alert już zniknął, do 48 godzin od zgłoszenia). Bot pinguje wszystkich z listy `[On site]` na `#loot-<świat>`, z przyciskiem
-  `[Add screenshot]`, a dodane obrazki (do 5, po 20 MB) wrzuca po cichu (bez powiadomień, jak `@silent`) na ten sam kanał (`LOOT_CHANNEL_PREFIX`,
+  `[Add screenshot]`, a dodany screen (jeden na gracza, do 20 MB) wrzuca po cichu (bez powiadomień, jak `@silent`) na ten sam kanał (`LOOT_CHANNEL_PREFIX`,
   albo kanał wybrany w Players → Nemesis → „Discord loot channels”). Z przycisku mogą skorzystać też
   ci, których nie było na liście. DM wysyła dopiero przypomnienie; gdy nie dojdzie, bot pinguje gracza jeszcze raz na kanale. `/loot` pokazuje zgłaszającemu, kogo brakuje, i pozwala przypomnieć (raz na osobę)
   oraz dodać lub usunąć graczy (do 50). Tę samą listę widzą w historii bossów na stronie zgłaszający i admini; mają tam też przycisk `Remind`. W *Players → Nemesis* admini mają sekcję „Missing loot screenshots”: kto po 24 godzinach od prośby nadal nie dodał screena (ostatnie 7 dni) i jak często się to zdarza (ostatnie 30 dni).

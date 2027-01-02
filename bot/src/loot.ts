@@ -225,7 +225,7 @@ export class LootDesk {
     return this.api.markLootUnreachable(report.spawn_id, unreachable);
   }
 
-  /** The form came back: posts the pictures, then ticks the player off. */
+  /** The form came back: posts the picture, then ticks the player off. */
   private async submit(interaction: ModalSubmitInteraction, spawnId: string): Promise<void> {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const files = [...interaction.fields.getUploadedFiles(UPLOAD_FIELD, true).values()];
