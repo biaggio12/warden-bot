@@ -11,7 +11,7 @@ import { MonsterCatalog } from '../src/monsterCatalog.js';
 const ID = '0197a000-0000-7000-8000-000000000001';
 const [REPORTER, ANNA, BOB] = ['100000000000000007', '100000000000000008', '100000000000000009'] as const;
 
-const ANSWERS = ['lshot', 'lnone', 'laway'].map((prefix) => `${prefix}|${ID}`);
+const ANSWERS = [`lshot|${ID}`];
 const player = (id: string, over: Partial<LootPlayer> = {}): LootPlayer => ({ discord_user_id: id, name: 'P', status: 'WAITING', dm_failed: false, reminded: false, message_url: null, ...over });
 const report = (players: LootPlayer[] | null = null, over: Partial<LootReport> = {}): LootReport => ({
   spawn_id: ID,
@@ -50,7 +50,6 @@ function setup({ channelName = 'loot-monza', allowed = true } = {}) {
     changeLootPlayers: vi.fn(async () => ({ ...asked, notify: [BOB] })),
     remindAboutLoot: vi.fn(async () => ({ ...asked, notify: [ANNA] as string[] })),
     markLootUnreachable: vi.fn(async () => report([player(ANNA), player(BOB, { dm_failed: true })])),
-    declineLoot: vi.fn(async () => report([player(ANNA, { status: 'NO_LOOT' })])),
     getEndedLoot: vi.fn(async (): Promise<LootReport[]> => []),
     saveLootScreenshot: vi.fn(async (): Promise<{ previous: { channel_id: string; message_id: string } | null }> => ({ previous: null })),
   };
@@ -293,6 +292,7 @@ describe('a player’s screenshot', () => {
 
     const modal = i.showModal.mock.calls[0][0].toJSON();
     expect(modal.custom_id).toBe(`lform|${ID}`);
+    expect(modal.components[0].component).toMatchObject({ min_values: 1, max_values: 1 }); // a boss gives one screenshot
     expect(i.deferReply).not.toHaveBeenCalled();
   });
 
@@ -327,7 +327,7 @@ describe('a player’s screenshot', () => {
 
   it.each([
     [{ contentType: 'application/zip' }, 'is not a picture'],
-    [{ size: 11 * 1024 * 1024 }, 'is too big'],
+    [{ size: 21 * 1024 * 1024 }, 'is too big'],
   ])('refuses other files %#', async (over, message) => {
     const { handler, channel } = setup();
     const i = form(over);
@@ -346,15 +346,14 @@ describe('a player’s screenshot', () => {
     expect(channel.send).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['lnone', 'NO_LOOT', 'no loot'],
-    ['laway', 'ABSENT', 'not there'],
-  ])('can be declined with %s', async (prefix, answer, text) => {
-    const { handler, api } = setup();
+  it.each(['lnone', 'laway'])('is asked for anyway by the removed button %s under an older message', async (prefix) => {
+    const { handler } = setup();
     const i = button(prefix, { user: { id: ANNA, displayName: 'Anna' } });
     await handler.handle(i);
-    expect(api.declineLoot).toHaveBeenCalledWith(ID, ANNA, answer);
-    expect(lastReply(i)).toContain(text);
+    const reply = i.reply.mock.calls[0][0];
+    expect(reply.content).toContain('always needed');
+    expect(reply.flags).toBe(MessageFlags.Ephemeral);
+    expect(idsOf(reply)).toEqual(ANSWERS);
   });
 
   it('is refused when the time is over', async () => {
@@ -405,7 +404,7 @@ describe('boss roles', () => {
     expect(describePanel(client.users.send.mock.calls[1]![1])).toBe('**Dracola** · Guild: An\\_na');
   });
 
-  it('leaves those without loot out of the count', () => {
+  it('leaves earlier no-loot answers out of the count', () => {
     const text = describePanel(lootPanel(report([player(ANNA, { status: 'SENT' }), player(BOB, { status: 'NO_LOOT' })]), REPORTER));
     expect(text).toContain('**1/1** sent');
     expect(text).toContain('(no loot)');

@@ -161,11 +161,6 @@ export class ApiClient {
       : this.request('POST', this.lootPath(spawnId, 'remind'), { discord_user_id: requestedBy });
   }
 
-  /** The player has no screenshot to add. */
-  async declineLoot(spawnId: string, playerId: string, answer: 'NO_LOOT' | 'ABSENT'): Promise<LootReport> {
-    return this.request('POST', this.lootPath(spawnId, 'decline'), { discord_user_id: playerId, answer });
-  }
-
   /** The requests that ended in this time with a screenshot still missing. */
   async getEndedLoot(since: Date, until: Date): Promise<LootReport[]> {
     const query = new URLSearchParams({ since: since.toISOString(), until: until.toISOString() });

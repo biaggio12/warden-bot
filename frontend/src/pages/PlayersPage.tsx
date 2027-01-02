@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { endpoints } from '../api/endpoints';
 import type { AlertKind, AdminActionEntry, Player, PlayerReports } from '../api/types';
 import AlertChannelsSection from '../components/AlertChannelsSection';
@@ -26,9 +27,27 @@ function matches(player: Player, query: string): boolean {
   return haystack.some((value) => value?.toLowerCase().includes(query));
 }
 
+type View = 'general' | 'warden' | 'nemesis';
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'general', label: 'General' },
+  { id: 'warden', label: 'Warden' },
+  { id: 'nemesis', label: 'Nemesis' },
+];
+const VIEW_KEY = 'players-view';
+
+function rememberedView(): View {
+  try {
+    const saved = localStorage.getItem(VIEW_KEY);
+    return VIEWS.find((v) => v.id === saved)?.id ?? 'general';
+  } catch {
+    return 'general';
+  }
+}
+
 /**
- * Admins and moderators: every registered account, newest first, with what it has done so
- * far, and the tools to manage it. Moderators get everything but leave staff accounts alone
+ * Admins and moderators, in three views. General: every registered account, newest first,
+ * with what it has done so far and the tools to manage it, the bot notice and the admin
+ * history. Warden and Nemesis: the settings and reviews of each. Moderators get everything but leave staff accounts alone
  * (the backend enforces the same).
  */
 export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) {
@@ -37,6 +56,7 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
   const flags = useAsync(endpoints.admin.flags, []);
   const missingLoot = useAsync(endpoints.admin.missingLoot, []);
   const latePlayers = new Set(missingLoot.data?.reports.flatMap((r) => r.loot.players.filter((p) => p.status === 'WAITING').map((p) => p.discord_user_id))).size;
+  const [view, setView] = useState(rememberedView);
   const [query, setQuery] = useState('');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [sort, setSort] = useState<'newest' | 'reports'>('newest');
@@ -55,12 +75,27 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
 
   const nicks = useMemo(() => list?.map((p) => ({ id: p.id, name: nickOf(p) })) ?? [], [list]);
 
+  function show(next: View) {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // Private window or blocked storage: General opens next time.
+    }
+  }
+
+  /** The section has to be on the page before it can be opened. */
+  function showSection(next: View, id: string) {
+    flushSync(() => show(next));
+    openSection(id);
+  }
+
   return (
     <>
       <PageHead
         title="Players"
         lead={list ? `${plural(list.length, 'account')}, ${sort === 'reports' ? 'most reports' : 'newest'} first.` : 'Everyone who has signed up.'}
-        aside={
+        aside={view === 'general' && (
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <label className="sm:w-40">
               <span className="sr-only">Sort players</span>
@@ -74,7 +109,7 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
               <input type="search" className="input" placeholder="Search e-mail, Discord, character" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
           </div>
-        }
+        )}
       />
 
       {list && flags.data && (
@@ -86,110 +121,133 @@ export default function PlayersPage({ isAdmin = false }: { isAdmin?: boolean }) 
           onPlayers={() => {
             setOnlyFlagged(true);
             setQuery('');
-            openSection('players-list');
+            showSection('general', 'players-list');
           }}
+          onDeadClicks={() => showSection('warden', 'dead-clicks')}
+          onDuels={() => showSection('warden', 'duel-review')}
         />
       )}
 
-      {players.error && <p className="panel p-4 text-hp">{players.error.message}</p>}
-      {players.loading && !list && <p className="text-muted">Loading players…</p>}
+      <div role="radiogroup" aria-label="Part of the panel" className="cells max-w-md">
+        {VIEWS.map(({ id, label }) => (
+          <button key={id} type="button" role="radio" aria-checked={view === id} className={`cell px-4 ${view === id ? 'cell-on' : ''}`} onClick={() => show(id)}>
+            {label}
+            {id === 'nemesis' && latePlayers > 0 && ` (${latePlayers} late)`}
+          </button>
+        ))}
+      </div>
 
-      {visible && (
-        <CollapsibleSection id="players-list" title="Accounts" defaultOpen summary={query ? plural(visible.length, 'match') : undefined}>
-          {onlyFlagged && (
-            <p className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-              Showing only players with many unconfirmed reports.
-              <button type="button" className="btn-quiet" onClick={() => setOnlyFlagged(false)}>
-                Show everyone
-              </button>
-            </p>
+      {view === 'general' && (
+        <>
+          {players.error && <p className="panel p-4 text-hp">{players.error.message}</p>}
+          {players.loading && !list && <p className="text-muted">Loading players…</p>}
+
+          {visible && (
+            <CollapsibleSection id="players-list" title="Accounts" defaultOpen summary={query ? plural(visible.length, 'match') : undefined}>
+              {onlyFlagged && (
+                <p className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+                  Showing only players with many unconfirmed reports.
+                  <button type="button" className="btn-quiet" onClick={() => setOnlyFlagged(false)}>
+                    Show everyone
+                  </button>
+                </p>
+              )}
+              <section className="panel" aria-label="Registered players">
+                <div className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_8rem_9rem] gap-4 border-b-3 border-outline px-5 py-3 text-sm text-muted md:grid">
+                  <span>Account</span>
+                  <span>Characters</span>
+                  <span>Joined</span>
+                  <span>Activity</span>
+                </div>
+                {visible.length === 0 ? (
+                  <p className="px-5 py-6 text-muted">
+                  {query ? 'No player matches that search.' : onlyFlagged ? 'No player is flagged.' : 'Nobody has signed up yet.'}
+                </p>
+                ) : (
+                  <ul>
+                    {visible.map((player) => (
+                      <PlayerRow
+                        key={player.id}
+                        player={player}
+                        isAdmin={isAdmin}
+                        onChange={(next) => {
+                          players.setData((all) => all?.map((p) => (p.id === next.id ? next : p)) ?? all);
+                          history.reload();
+                        }}
+                        onDeleted={() => {
+                          players.setData((all) => all?.filter((p) => p.id !== player.id) ?? all);
+                          history.reload();
+                        }}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </CollapsibleSection>
           )}
-          <section className="panel" aria-label="Registered players">
-            <div className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_8rem_9rem] gap-4 border-b-3 border-outline px-5 py-3 text-sm text-muted md:grid">
-              <span>Account</span>
-              <span>Characters</span>
-              <span>Joined</span>
-              <span>Activity</span>
-            </div>
-            {visible.length === 0 ? (
-              <p className="px-5 py-6 text-muted">
-              {query ? 'No player matches that search.' : onlyFlagged ? 'No player is flagged.' : 'Nobody has signed up yet.'}
-            </p>
-            ) : (
-              <ul>
-                {visible.map((player) => (
-                  <PlayerRow
-                    key={player.id}
-                    player={player}
-                    isAdmin={isAdmin}
-                    onChange={(next) => {
-                      players.setData((all) => all?.map((p) => (p.id === next.id ? next : p)) ?? all);
-                      history.reload();
-                    }}
-                    onDeleted={() => {
-                      players.setData((all) => all?.filter((p) => p.id !== player.id) ?? all);
-                      history.reload();
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
-        </CollapsibleSection>
+
+          <CollapsibleSection id="bot-maintenance" title="Bot maintenance notice">
+            <BotMaintenanceSection onPosted={history.reload} />
+          </CollapsibleSection>
+
+          <CollapsibleSection id="admin-history" title="Admin history">
+            {history.error && <p className="panel p-4 text-hp">{history.error.message}</p>}
+            {history.data ? <AdminHistory actions={history.data} /> : !history.error && <p className="text-muted">Loading…</p>}
+          </CollapsibleSection>
+        </>
       )}
 
-      <CollapsibleSection id="missing-loot" title="Missing loot screenshots" summary={latePlayers ? plural(latePlayers, 'player') : undefined}>
-        {missingLoot.error && <p className="panel p-4 text-hp">{missingLoot.error.message}</p>}
-        {missingLoot.data && <MissingLootSection
-            state={missingLoot.data}
-            onChange={(state) => {
-              missingLoot.setData(state);
-              history.reload();
-            }}
-          />}
-      </CollapsibleSection>
+      {view === 'warden' && (
+        <>
+          <CollapsibleSection id="alert-channels" title="Discord alert channels">
+            <AlertChannelsSection onChange={history.reload} />
+          </CollapsibleSection>
 
-      <CollapsibleSection id="alert-channels" title="Discord alert channels">
-        <AlertChannelsSection onChange={history.reload} />
-      </CollapsibleSection>
+          <CollapsibleSection id="duel-review" title="Duels">
+            <DuelReviewSection players={nicks} />
+          </CollapsibleSection>
 
-      <CollapsibleSection id="nemesis-channels" title="Discord Nemesis channels">
-        <AlertChannelsSection kind="boss" onChange={history.reload} />
-      </CollapsibleSection>
+          <CollapsibleSection id="dead-clicks" title="Dead clicks">
+            <DeadClicksSection players={nicks} />
+          </CollapsibleSection>
+        </>
+      )}
 
-      <CollapsibleSection id="loot-channels" title="Discord loot channels">
-        <AlertChannelsSection kind="loot" onChange={history.reload} />
-      </CollapsibleSection>
+      {view === 'nemesis' && (
+        <>
+          <CollapsibleSection id="missing-loot" title="Missing loot screenshots" summary={latePlayers ? plural(latePlayers, 'player') : undefined}>
+            {missingLoot.error && <p className="panel p-4 text-hp">{missingLoot.error.message}</p>}
+            {missingLoot.data && <MissingLootSection
+                state={missingLoot.data}
+                onChange={(state) => {
+                  missingLoot.setData(state);
+                  history.reload();
+                }}
+              />}
+          </CollapsibleSection>
 
-      <CollapsibleSection id="boss-access" title="Who sees Nemesis bosses">
-        <BossAccessSection onChange={history.reload} />
-      </CollapsibleSection>
+          <CollapsibleSection id="boss-access" title="Who sees Nemesis bosses">
+            <BossAccessSection onChange={history.reload} />
+          </CollapsibleSection>
 
-      <CollapsibleSection id="boss-roles" title="Discord boss roles">
-        <BossRolesSection
-          onChange={() => {
-            missingLoot.reload();
-            history.reload();
-          }}
-        />
-      </CollapsibleSection>
+          <CollapsibleSection id="boss-roles" title="Discord boss roles">
+            <BossRolesSection
+              onChange={() => {
+                missingLoot.reload();
+                history.reload();
+              }}
+            />
+          </CollapsibleSection>
 
-      <CollapsibleSection id="bot-maintenance" title="Bot maintenance notice">
-        <BotMaintenanceSection onPosted={history.reload} />
-      </CollapsibleSection>
+          <CollapsibleSection id="nemesis-channels" title="Discord Nemesis channels">
+            <AlertChannelsSection kind="boss" onChange={history.reload} />
+          </CollapsibleSection>
 
-      <CollapsibleSection id="duel-review" title="Duels">
-        <DuelReviewSection players={nicks} />
-      </CollapsibleSection>
-
-      <CollapsibleSection id="dead-clicks" title="Dead clicks">
-        <DeadClicksSection players={nicks} />
-      </CollapsibleSection>
-
-      <CollapsibleSection id="admin-history" title="Admin history">
-        {history.error && <p className="panel p-4 text-hp">{history.error.message}</p>}
-        {history.data ? <AdminHistory actions={history.data} /> : !history.error && <p className="text-muted">Loading…</p>}
-      </CollapsibleSection>
+          <CollapsibleSection id="loot-channels" title="Discord loot channels">
+            <AlertChannelsSection kind="loot" onChange={history.reload} />
+          </CollapsibleSection>
+        </>
+      )}
     </>
   );
 }
@@ -204,17 +262,21 @@ function FlagSummary({
   deadClickPairs,
   duelPairs,
   onPlayers,
+  onDeadClicks,
+  onDuels,
 }: {
   days: number;
   players: number;
   deadClickPairs: number;
   duelPairs: number;
   onPlayers: () => void;
+  onDeadClicks: () => void;
+  onDuels: () => void;
 }) {
   const items = [
     { count: players, label: plural(players, 'player') + ' with many unconfirmed reports', onClick: onPlayers },
-    { count: deadClickPairs, label: plural(deadClickPairs, 'flagged Dead click pair'), onClick: () => openSection('dead-clicks') },
-    { count: duelPairs, label: plural(duelPairs, 'flagged duel pair'), onClick: () => openSection('duel-review') },
+    { count: deadClickPairs, label: plural(deadClickPairs, 'flagged Dead click pair'), onClick: onDeadClicks },
+    { count: duelPairs, label: plural(duelPairs, 'flagged duel pair'), onClick: onDuels },
   ].filter((item) => item.count > 0);
 
   if (items.length === 0) {

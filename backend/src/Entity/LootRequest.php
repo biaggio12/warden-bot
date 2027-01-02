@@ -102,7 +102,7 @@ class LootRequest
         if (LootStatus::Removed->value === $known['status']) {
             $this->players[$discordUserId]['status'] = LootStatus::Waiting->value;
         }
-        // The reporter knows better: ask again.
+        // Answered so before a screenshot was always required: ask again.
         if (\in_array($known['status'], [LootStatus::NoLoot->value, LootStatus::Absent->value], true)) {
             $this->players[$discordUserId]['status'] = LootStatus::Waiting->value;
 
@@ -121,17 +121,6 @@ class LootRequest
     public function isIncomplete(): bool
     {
         return \in_array(LootStatus::Waiting->value, array_column($this->players, 'status'), true);
-    }
-
-    /** @return bool false when there was nothing to answer: not listed, sent already or excused */
-    public function decline(string $discordUserId, LootStatus $answer): bool
-    {
-        if (!\in_array($this->players[$discordUserId]['status'] ?? null, [LootStatus::Waiting->value, LootStatus::NoLoot->value, LootStatus::Absent->value], true)) {
-            return false;
-        }
-        $this->players[$discordUserId]['status'] = $answer->value;
-
-        return true;
     }
 
     public function excuse(string $discordUserId): bool
