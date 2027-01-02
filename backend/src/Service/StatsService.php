@@ -3,13 +3,16 @@
 namespace App\Service;
 
 use App\Entity\User;
-use Doctrine\DBAL\ArrayParameterType;
-use Doctrine\DBAL\Connection;
+use App\Repository\CharacterKilledMonsterRepository;
+use App\Repository\CharacterRepository;
+use App\Repository\MonsterRepository;
+use App\Repository\UserRepository;
+use App\Repository\WardenSpawnRepository;
 use Psr\Clock\ClockInterface;
 
 /**
  * Read-only aggregates for the Stats tab: report activity, the reporter leaderboard and
- * the current player's own numbers. Plain SQL - these are group-bys, not entity graphs.
+ * the current player's own numbers. The queries live in the repositories.
  */
 final readonly class StatsService
 {
@@ -18,7 +21,11 @@ final readonly class StatsService
     private const TOP = 10;
 
     public function __construct(
-        private Connection $db,
+        private WardenSpawnRepository $spawns,
+        private MonsterRepository $monsters,
+        private UserRepository $users,
+        private CharacterRepository $characters,
+        private CharacterKilledMonsterRepository $kills,
         private ClockInterface $clock,
         private ReportScoring $scoring,
     ) {
@@ -31,12 +38,10 @@ final readonly class StatsService
     {
         $now = $this->clock->now();
         $period = $window->period;
-        $utc = new \DateTimeZone('UTC');
-        $range = ['since' => $window->since->setTimezone($utc)->format('Y-m-d H:i:s'), 'until' => $window->until->setTimezone($utc)->format('Y-m-d H:i:s')];
         $chartFrom = $window->chartFrom;
         $chartTo = $window->chartTo;
 
-        $leaderboard = $this->leaderboard($range);
+        $leaderboard = $this->leaderboard($window);
         $mine = array_values(array_filter($leaderboard, static fn (array $row) => $row['user_id'] === $viewer->getId()))[0] ?? null;
         $points = $this->pointsLeaderboard($window->since, $window->until);
         $myPoints = array_values(array_filter($points, static fn (array $row) => $row['user_id'] === $viewer->getId()))[0] ?? null;
@@ -45,11 +50,11 @@ final readonly class StatsService
             'period' => $period,
             'from' => $window->isCustom() ? $chartFrom->format('Y-m-d') : null,
             'to' => $window->isCustom() ? $chartTo->format('Y-m-d') : null,
-            'totals' => $this->totals($range, $now),
-            'reports_per_day' => $this->reportsPerDay($chartFrom, $chartTo),
-            'top_monsters' => $this->top('SELECT m.name AS label, COUNT(*) AS count FROM warden_spawns s JOIN monsters m ON m.id = s.monster_id WHERE s.created_at >= :since AND s.created_at < :until GROUP BY m.name', $range),
+            'totals' => $this->spawns->totalsBetween($window->since, $window->until) + ['active_now' => $this->spawns->countActive($now)],
+            'reports_per_day' => $this->spawns->countPerDay($chartFrom, $chartTo),
+            'top_monsters' => $this->spawns->topMonsters($window->since, $window->until, self::TOP),
             'rarest_monsters' => $this->rarestMonsters(),
-            'top_cities' => $this->top('SELECT s.city AS label, COUNT(*) AS count FROM warden_spawns s WHERE s.created_at >= :since AND s.created_at < :until AND s.city IS NOT NULL GROUP BY s.city', $range),
+            'top_cities' => $this->spawns->topCities($window->since, $window->until, self::TOP),
             'leaderboard' => array_map(
                 static fn (array $row) => [
                     'rank' => $row['rank'],
@@ -75,70 +80,10 @@ final readonly class StatsService
                 'points' => $myPoints['points'] ?? 0,
                 'points_rank' => $myPoints['rank'] ?? null,
                 'reporters' => \count($leaderboard),
-                'reports_all_time' => (int) $this->db->fetchOne('SELECT COUNT(*) FROM warden_spawns WHERE reported_by_user_id = :u', ['u' => $viewer->getId()]),
+                'reports_all_time' => $this->spawns->count(['reportedBy' => $viewer]),
                 'characters' => $this->bestiaryProgress($viewer),
             ],
         ];
-    }
-
-    /**
-     * @param array{since: string, until: string} $range
-     *
-     * @return array{reports: int, reporters: int, monsters: int, active_now: int}
-     */
-    private function totals(array $range, \DateTimeImmutable $now): array
-    {
-        $row = $this->db->fetchAssociative(
-            'SELECT COUNT(*) AS reports,
-                    COUNT(DISTINCT reported_by_user_id) AS reporters,
-                    COUNT(DISTINCT monster_id) AS monsters
-             FROM warden_spawns WHERE created_at >= :since AND created_at < :until',
-            $range,
-        );
-        $active = $this->db->fetchOne(
-            "SELECT COUNT(*) FROM warden_spawns WHERE status = 'ACTIVE' AND expires_at > :now",
-            ['now' => $now->format('Y-m-d H:i:s')],
-        );
-
-        return [
-            'reports' => (int) $row['reports'],
-            'reporters' => (int) $row['reporters'],
-            'monsters' => (int) $row['monsters'],
-            'active_now' => (int) $active,
-        ];
-    }
-
-    /**
-     * One row per day (UTC), including days without reports.
-     *
-     * @return list<array{date: string, count: int}>
-     */
-    private function reportsPerDay(\DateTimeImmutable $from, \DateTimeImmutable $to): array
-    {
-        $rows = $this->db->fetchAllAssociative(
-            "SELECT TO_CHAR(d.day, 'YYYY-MM-DD') AS date, COUNT(s.id) AS count
-             FROM generate_series(CAST(:from AS date), CAST(:to AS date), interval '1 day') AS d(day)
-             LEFT JOIN warden_spawns s ON s.created_at >= d.day AND s.created_at < d.day + interval '1 day'
-             GROUP BY d.day ORDER BY d.day",
-            [
-                'from' => $from->format('Y-m-d'),
-                'to' => $to->format('Y-m-d'),
-            ],
-        );
-
-        return array_map(static fn (array $r) => ['date' => $r['date'], 'count' => (int) $r['count']], $rows);
-    }
-
-    /**
-     * @param array{since: string, until: string} $range
-     *
-     * @return list<array{label: string, count: int}>
-     */
-    private function top(string $groupedSql, array $range): array
-    {
-        $rows = $this->db->fetchAllAssociative($groupedSql.' ORDER BY count DESC, label ASC LIMIT '.self::TOP, $range);
-
-        return array_map(static fn (array $r) => ['label' => (string) $r['label'], 'count' => (int) $r['count']], $rows);
     }
 
     /**
@@ -151,45 +96,25 @@ final readonly class StatsService
      */
     private function rarestMonsters(): array
     {
-        $rows = $this->db->fetchAllAssociative(
-            'SELECT m.name AS label, COUNT(*) AS count,
-                    NOT EXISTS (SELECT 1 FROM character_killed_monsters k WHERE k.monster_id = m.id) AS unclaimed
-             FROM warden_spawns s JOIN monsters m ON m.id = s.monster_id
-             GROUP BY m.id, m.name ORDER BY count ASC, MAX(s.created_at) ASC, label ASC LIMIT '.self::TOP,
-        );
-
         return [
-            'rows' => array_map(static fn (array $r) => ['label' => (string) $r['label'], 'count' => (int) $r['count'], 'unclaimed' => (bool) $r['unclaimed']], $rows),
-            'never_reported' => $this->db->fetchFirstColumn(
-                'SELECT m.name FROM monsters m WHERE NOT EXISTS (SELECT 1 FROM warden_spawns s WHERE s.monster_id = m.id) ORDER BY m.name',
-            ),
+            'rows' => $this->spawns->rarestMonsters(self::TOP),
+            'never_reported' => $this->monsters->findNeverReportedNames(),
         ];
     }
 
     /**
      * Every reporter in the period, ranked (ties share a rank).
      *
-     * @param array{since: string, until: string} $range
-     *
      * @return list<array{user_id: int, player: string, reports: int, rank: int}>
      */
-    private function leaderboard(array $range): array
+    private function leaderboard(StatsWindow $window): array
     {
-        $rows = $this->db->fetchAllAssociative(
-            'SELECT u.id AS user_id, u.email, u.discord_username, COUNT(*) AS reports,
-                    RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
-             FROM warden_spawns s JOIN users u ON u.id = s.reported_by_user_id
-             WHERE s.created_at >= :since AND s.created_at < :until
-             GROUP BY u.id ORDER BY reports DESC, u.id ASC',
-            $range,
-        );
-
         return array_map(static fn (array $r) => [
-            'user_id' => (int) $r['user_id'],
+            'user_id' => $r['user_id'],
             'player' => self::publicName($r['discord_username'], $r['email']),
-            'reports' => (int) $r['reports'],
-            'rank' => (int) $r['rank'],
-        ], $rows);
+            'reports' => $r['reports'],
+            'rank' => $r['rank'],
+        ], $this->spawns->reporterRanking($window->since, $window->until));
     }
 
     /**
@@ -204,12 +129,8 @@ final readonly class StatsService
             return [];
         }
         $names = [];
-        foreach ($this->db->fetchAllAssociative(
-            'SELECT id, email, discord_username FROM users WHERE id IN (:ids)',
-            ['ids' => array_column($ranking, 'user_id')],
-            ['ids' => ArrayParameterType::INTEGER],
-        ) as $row) {
-            $names[(int) $row['id']] = self::publicName($row['discord_username'], $row['email']);
+        foreach ($this->users->findNameFields(array_column($ranking, 'user_id')) as $row) {
+            $names[$row['id']] = self::publicName($row['discordUsername'], $row['email']);
         }
 
         return array_map(static fn (array $row) => $row + ['player' => $names[$row['user_id']] ?? 'Player'], $ranking);
@@ -240,24 +161,16 @@ final readonly class StatsService
      */
     private function bestiaryLeaderboard(User $viewer): array
     {
-        $total = (int) $this->db->fetchOne('SELECT COUNT(*) FROM monsters');
-        $rows = $this->db->fetchAllAssociative(
-            'SELECT c.name, c.server_name, c.user_id, COUNT(*) AS killed,
-                    RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
-             FROM character_killed_monsters k JOIN characters c ON c.id = k.character_id
-             GROUP BY c.id, c.name, c.server_name, c.user_id
-             ORDER BY killed DESC, c.name ASC
-             LIMIT '.self::TOP,
-        );
+        $total = $this->monsters->count([]);
 
         return array_map(static fn (array $r) => [
-            'rank' => (int) $r['rank'],
-            'character' => (string) $r['name'],
-            'server_name' => (string) $r['server_name'],
-            'killed' => (int) $r['killed'],
+            'rank' => $r['rank'],
+            'character' => $r['character'],
+            'server_name' => $r['server_name'],
+            'killed' => $r['killed'],
             'total' => $total,
-            'is_you' => (int) $r['user_id'] === $viewer->getId(),
-        ], $rows);
+            'is_you' => $r['user_id'] === $viewer->getId(),
+        ], $this->kills->characterRanking(self::TOP));
     }
 
     /**
@@ -265,19 +178,8 @@ final readonly class StatsService
      */
     private function bestiaryProgress(User $viewer): array
     {
-        $total = (int) $this->db->fetchOne('SELECT COUNT(*) FROM monsters');
-        $rows = $this->db->fetchAllAssociative(
-            'SELECT c.name, c.server_name, COUNT(k.monster_id) AS killed
-             FROM characters c LEFT JOIN character_killed_monsters k ON k.character_id = c.id
-             WHERE c.user_id = :u GROUP BY c.id, c.name, c.server_name ORDER BY killed DESC, c.name',
-            ['u' => $viewer->getId()],
-        );
+        $total = $this->monsters->count([]);
 
-        return array_map(static fn (array $r) => [
-            'name' => $r['name'],
-            'server_name' => $r['server_name'],
-            'killed' => (int) $r['killed'],
-            'total' => $total,
-        ], $rows);
+        return array_map(static fn (array $r) => $r + ['total' => $total], $this->characters->bestiaryProgressOf($viewer));
     }
 }

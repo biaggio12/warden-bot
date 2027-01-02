@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\Monster;
+use App\Entity\WardenSpawn;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -45,5 +46,18 @@ class MonsterRepository extends ServiceEntityRepository
             ->setParameter('ids', $ids)
             ->getQuery()
             ->getSingleColumnResult());
+    }
+
+    /**
+     * @return list<string> names of the monsters without a single report, all time
+     */
+    public function findNeverReportedNames(): array
+    {
+        return $this->createQueryBuilder('m')
+            ->select('m.name')
+            ->where('NOT EXISTS (SELECT s.id FROM '.WardenSpawn::class.' s WHERE s.monster = m)')
+            ->orderBy('m.name')
+            ->getQuery()
+            ->getSingleColumnResult();
     }
 }
