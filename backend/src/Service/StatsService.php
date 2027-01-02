@@ -48,6 +48,7 @@ final readonly class StatsService
             'totals' => $this->totals($range, $now),
             'reports_per_day' => $this->reportsPerDay($chartFrom, $chartTo),
             'top_monsters' => $this->top('SELECT m.name AS label, COUNT(*) AS count FROM warden_spawns s JOIN monsters m ON m.id = s.monster_id WHERE s.created_at >= :since AND s.created_at < :until GROUP BY m.name', $range),
+            'rarest_monsters' => $this->rarestMonsters(),
             'top_cities' => $this->top('SELECT s.city AS label, COUNT(*) AS count FROM warden_spawns s WHERE s.created_at >= :since AND s.created_at < :until AND s.city IS NOT NULL GROUP BY s.city', $range),
             'leaderboard' => array_map(
                 static fn (array $row) => [
@@ -138,6 +139,31 @@ final readonly class StatsService
         $rows = $this->db->fetchAllAssociative($groupedSql.' ORDER BY count DESC, label ASC LIMIT '.self::TOP, $range);
 
         return array_map(static fn (array $r) => ['label' => (string) $r['label'], 'count' => (int) $r['count']], $rows);
+    }
+
+    /**
+     * Monsters with the fewest reports, all time: in a short period nearly everything has one
+     * report or none, which says nothing about rarity. Among equals, the longest unseen first.
+     * Never reported ones are listed apart, by name. `unclaimed`: no character has it marked
+     * in the bestiary.
+     *
+     * @return array{rows: list<array{label: string, count: int, unclaimed: bool}>, never_reported: list<string>}
+     */
+    private function rarestMonsters(): array
+    {
+        $rows = $this->db->fetchAllAssociative(
+            'SELECT m.name AS label, COUNT(*) AS count,
+                    NOT EXISTS (SELECT 1 FROM character_killed_monsters k WHERE k.monster_id = m.id) AS unclaimed
+             FROM warden_spawns s JOIN monsters m ON m.id = s.monster_id
+             GROUP BY m.id, m.name ORDER BY count ASC, MAX(s.created_at) ASC, label ASC LIMIT '.self::TOP,
+        );
+
+        return [
+            'rows' => array_map(static fn (array $r) => ['label' => (string) $r['label'], 'count' => (int) $r['count'], 'unclaimed' => (bool) $r['unclaimed']], $rows),
+            'never_reported' => $this->db->fetchFirstColumn(
+                'SELECT m.name FROM monsters m WHERE NOT EXISTS (SELECT 1 FROM warden_spawns s WHERE s.monster_id = m.id) ORDER BY m.name',
+            ),
+        ];
     }
 
     /**

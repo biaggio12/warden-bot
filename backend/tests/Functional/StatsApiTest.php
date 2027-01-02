@@ -132,6 +132,31 @@ final class StatsApiTest extends ApiTestCase
         ], $stats['bestiary_leaderboard'], 'all-time progress, whatever the period; characters with nothing marked are left out');
     }
 
+    public function testListsRarestMonstersOfAllTime(): void
+    {
+        $me = $this->createUser('me@example.com');
+        $knight = $this->createCharacter($me, 'My Knight');
+        $this->spawn($me, 'Dragon', '-1 minute');
+        $this->spawn($me, 'Dragon', '-2 days');
+        $this->spawn($me, 'Behemoth', '-1 hour');
+        $this->spawn($me, 'Hydra', '-60 days');
+        $this->createMonster('Aaa Unseen');
+        $this->em->persist(new CharacterKilledMonster($knight, $this->monsters['Dragon']));
+        $this->em->flush();
+        $total = $this->em->getRepository(Monster::class)->count([]);
+
+        $stats = $this->requestJson('GET', '/api/v1/stats?period=7d', token: $this->tokenFor($me));
+
+        self::assertSame([
+            ['label' => 'Hydra', 'count' => 1, 'unclaimed' => true],
+            ['label' => 'Behemoth', 'count' => 1, 'unclaimed' => true],
+            ['label' => 'Dragon', 'count' => 2, 'unclaimed' => false],
+        ], $stats['rarest_monsters']['rows'], 'all time; among equals the longest unseen comes first');
+        self::assertCount($total - 3, $stats['rarest_monsters']['never_reported']);
+        self::assertContains('Aaa Unseen', $stats['rarest_monsters']['never_reported']);
+        self::assertNotContains('Hydra', $stats['rarest_monsters']['never_reported'], 'reported long ago is still reported');
+    }
+
     public function testRejectsUnknownPeriodAndAnonymousUsers(): void
     {
         $this->requestJson('GET', '/api/v1/stats?period=year', token: $this->tokenFor($this->createUser()));

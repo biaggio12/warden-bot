@@ -203,7 +203,14 @@ export default function StatsPage() {
 
           <div className="grid items-start gap-8 md:grid-cols-2">
             <TopList id="stats-monsters" title="Most reported monsters" rows={data.top_monsters} />
-            <TopList id="stats-cities" title="Top cities" rows={data.top_cities} />
+            <TopList
+              id="stats-rarest"
+              title="Rarest monsters"
+              rows={data.rarest_monsters.rows}
+              note="Fewest reports, all time."
+            >
+              <NeverReported names={data.rarest_monsters.never_reported} />
+            </TopList>
           </div>
         </div>
       )}
@@ -432,11 +439,24 @@ function YourStats({ you, periodLabel }: { you: Stats['you']; periodLabel: strin
   );
 }
 
-/** Ranked rows with the value as text; the bar under each is a visual aid only. */
-export function TopList({ id, title, rows }: { id: string; title: string; rows: CountRow[] }) {
+/** Ranked rows with the value as text; the bar under each is a visual aid only. `unclaimed` rows (in nobody's bestiary) are tagged. */
+export function TopList({
+  id,
+  title,
+  rows,
+  note,
+  children,
+}: {
+  id: string;
+  title: string;
+  rows: (CountRow & { unclaimed?: boolean })[];
+  note?: string;
+  children?: ReactNode;
+}) {
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
     <StatsPanel id={id} title={title}>
+      {note && <p className="mt-1 text-sm text-muted">{note}</p>}
       {rows.length === 0 ? (
         <Empty text="Nothing yet." />
       ) : (
@@ -444,7 +464,10 @@ export function TopList({ id, title, rows }: { id: string; title: string; rows: 
           {rows.map((row) => (
             <li key={row.label} title={`${row.label}: ${plural(row.count, 'report')}`}>
               <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="truncate">{row.label}</span>
+                <span className="truncate">
+                  {row.label}
+                  {row.unclaimed && <span className="ml-2 font-semibold text-accent-text">nobody has it</span>}
+                </span>
                 <span className="font-bold tabular-nums">{row.count}</span>
               </div>
               <div className="mt-1 h-2.5 border-2 border-outline bg-paper-3" aria-hidden="true">
@@ -454,7 +477,39 @@ export function TopList({ id, title, rows }: { id: string; title: string; rows: 
           ))}
         </ol>
       )}
+      {children}
     </StatsPanel>
+  );
+}
+
+/** Folded list of the monsters nobody ever reported; hundreds of them, hence the filter and the scroll. */
+function NeverReported({ names }: { names: string[] }) {
+  const [query, setQuery] = useState('');
+  if (names.length === 0) return null;
+  const needle = query.trim().toLowerCase();
+  const shown = names.filter((name) => name.toLowerCase().includes(needle));
+
+  return (
+    <details className="mt-5 text-sm">
+      <summary className="cursor-pointer font-semibold">{plural(names.length, 'monster')} never reported</summary>
+      <input
+        type="search"
+        className="input mt-3"
+        placeholder="Search"
+        aria-label="Search monsters never reported"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {shown.length === 0 ? (
+        <p className="mt-3 text-muted">No match: it has been reported, or there is no such monster.</p>
+      ) : (
+        <ul tabIndex={0} aria-label="Monsters never reported" className="mt-3 max-h-60 space-y-1.5 overflow-y-auto pr-3">
+          {shown.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+      )}
+    </details>
   );
 }
 
