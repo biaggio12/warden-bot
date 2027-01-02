@@ -185,6 +185,8 @@ export interface Stats {
   totals: { reports: number; reporters: number; monsters: number; active_now: number };
   reports_per_day: { date: string; count: number }[];
   top_monsters: CountRow[];
+  /** Fewest reports, all time; monsters never reported are listed by name. `unclaimed`: in nobody's bestiary. */
+  rarest_monsters: { rows: (CountRow & { unclaimed: boolean })[]; never_reported: string[] };
   top_cities: CountRow[];
   leaderboard: { rank: number; player: string; reports: number; is_you: boolean }[];
   /** One point per report another player confirmed ([OMW] or a kill) that is not a duplicate. */

@@ -30,4 +30,23 @@ class UserRepository extends ServiceEntityRepository
     {
         return $this->findOneBy(['discordLinkCode' => mb_strtoupper(trim($code))]);
     }
+
+    /**
+     * @param list<int> $ids
+     *
+     * @return list<array{id: int, email: string|null, discordUsername: string|null}>
+     */
+    public function findNameFields(array $ids): array
+    {
+        if ([] === $ids) {
+            return [];
+        }
+
+        return $this->createQueryBuilder('u')
+            ->select('u.id, u.email, u.discordUsername')
+            ->where('u.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->getQuery()
+            ->getArrayResult();
+    }
 }

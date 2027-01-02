@@ -15,6 +15,7 @@ const stats: Stats = {
     { date: '2026-10-29', count: 8 },
   ],
   top_monsters: [{ label: 'Dragon', count: 6 }],
+  rarest_monsters: { rows: [{ label: 'Hydra', count: 1, unclaimed: true }, { label: 'Yeti', count: 2, unclaimed: false }], never_reported: ['Behemoth', 'Dragon Lord'] },
   top_cities: [{ label: 'Venore', count: 5 }],
   leaderboard: [
     { rank: 1, player: 'Rival', reports: 7, is_you: false },
@@ -66,6 +67,33 @@ describe('StatsPage', () => {
     const rows = within(board).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('Old Druid (Secura)412/833');
     expect(rows[1]).toHaveTextContent('you');
+  });
+
+  it('lists the rarest monsters and tags those nobody has', async () => {
+    render(<StatsPage />);
+
+    const rarest = (await screen.findByRole('heading', { name: 'Rarest monsters' })).closest('section')!;
+    expect(rarest).toHaveTextContent('Fewest reports, all time.');
+    const rows = within(rarest).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Hydranobody has it1');
+    expect(rows[1]).toHaveTextContent('Yeti2');
+    expect(screen.queryByText('Top cities')).not.toBeInTheDocument();
+  });
+
+  it('lists and filters the monsters nobody ever reported', async () => {
+    const user = userEvent.setup();
+    render(<StatsPage />);
+
+    await user.click(await screen.findByText('2 monsters never reported'));
+    const list = screen.getByRole('list', { name: 'Monsters never reported' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+
+    const search = screen.getByRole('searchbox', { name: 'Search monsters never reported' });
+    await user.type(search, 'lord');
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Dragon Lord']);
+
+    await user.type(search, 'x');
+    expect(screen.getByText(/^No match/)).toBeInTheDocument();
   });
 
   it('ranks players by points for confirmed reports', async () => {
@@ -143,16 +171,16 @@ describe('StatsPage', () => {
     const user = userEvent.setup();
     const { unmount } = render(<StatsPage />);
     await screen.findByText('#2');
-    const titles = ['Reports per day', 'Top reporters', 'Your stats', 'Points', 'Your reports and points', 'Bestiary leaders', 'Most reported monsters', 'Top cities'];
+    const titles = ['Reports per day', 'Top reporters', 'Your stats', 'Points', 'Your reports and points', 'Bestiary leaders', 'Most reported monsters', 'Rarest monsters'];
     for (const name of titles) expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true');
 
-    await user.click(screen.getByRole('button', { name: 'Top cities' }));
-    expect(screen.queryByText('Venore')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Rarest monsters' }));
+    expect(screen.queryByText('Hydra')).not.toBeInTheDocument();
     expect(screen.getByText('Dragon')).toBeInTheDocument();
 
     unmount();
     render(<StatsPage />);
-    expect(await screen.findByRole('button', { name: 'Top cities' })).toHaveAttribute('aria-expanded', 'false');
+    expect(await screen.findByRole('button', { name: 'Rarest monsters' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('button', { name: 'Points' })).toHaveAttribute('aria-expanded', 'true');
   });
 });

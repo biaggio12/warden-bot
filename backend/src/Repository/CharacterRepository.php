@@ -113,4 +113,25 @@ class CharacterRepository extends ServiceEntityRepository
             ->executeQuery($sql, ['server' => $serverName, 'monster' => $monsterId])
             ->fetchAllAssociative();
     }
+
+    /**
+     * How many monsters each of the user's characters has marked in the bestiary, most first.
+     *
+     * @return list<array{name: string, server_name: string, killed: int}>
+     */
+    public function bestiaryProgressOf(User $user): array
+    {
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT c.name, c.server_name, COUNT(k.monster_id) AS killed
+             FROM characters c LEFT JOIN character_killed_monsters k ON k.character_id = c.id
+             WHERE c.user_id = :user GROUP BY c.id, c.name, c.server_name ORDER BY killed DESC, c.name',
+            ['user' => $user->getId()],
+        );
+
+        return array_map(static fn (array $r): array => [
+            'name' => (string) $r['name'],
+            'server_name' => (string) $r['server_name'],
+            'killed' => (int) $r['killed'],
+        ], $rows);
+    }
 }

@@ -7,6 +7,7 @@ use App\Entity\CharacterKilledMonster;
 use App\Entity\Monster;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -83,5 +84,33 @@ class CharacterKilledMonsterRepository extends ServiceEntityRepository
             'SELECT monster_id FROM character_killed_monsters WHERE character_id = :character ORDER BY monster_id',
             ['character' => $character->getId()->toRfc4122()],
         ));
+    }
+
+    /**
+     * Characters with the most monsters marked, all time. Ties share a rank; characters
+     * with nothing marked are left out.
+     *
+     * @return list<array{rank: int, character: string, server_name: string, user_id: int, killed: int}>
+     */
+    public function characterRanking(int $limit): array
+    {
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT c.name, c.server_name, c.user_id, COUNT(*) AS killed,
+                    RANK() OVER (ORDER BY COUNT(*) DESC) AS rank
+             FROM character_killed_monsters k JOIN characters c ON c.id = k.character_id
+             GROUP BY c.id, c.name, c.server_name, c.user_id
+             ORDER BY killed DESC, c.name ASC
+             LIMIT :limit',
+            ['limit' => $limit],
+            ['limit' => ParameterType::INTEGER],
+        );
+
+        return array_map(static fn (array $r): array => [
+            'rank' => (int) $r['rank'],
+            'character' => (string) $r['name'],
+            'server_name' => (string) $r['server_name'],
+            'user_id' => (int) $r['user_id'],
+            'killed' => (int) $r['killed'],
+        ], $rows);
     }
 }
